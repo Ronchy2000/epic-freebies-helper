@@ -43,6 +43,7 @@ If you run into an error, please feel free to open an [Issue](https://github.com
 | Multi-account support | Optional; single-account behavior is unchanged when not configured |
 | Captcha handling | Supports login captcha and checkout security checks |
 | Scheduled execution | Runs once every Thursday by default on GitHub Actions and can be adjusted |
+| Aggregated claiming | Optional: claims several weekly freebies in a single checkout (experimental, off by default) |
 
 ---
 
@@ -224,6 +225,20 @@ Notes:
 
 > [!IMPORTANT]
 > The workflow `timeout-minutes` defaults to 60, which fits a single account with room to spare. For more accounts, set a repository variable `JOB_TIMEOUT_MINUTES` (Settings -> Secrets and variables -> Actions -> Variables) to roughly 20 minutes per account, or the job may be killed before all accounts finish.
+
+### Aggregated Claiming (optional, experimental)
+
+When several free SKUs are available in the same week (PC and mobile both count), aggregated claiming opens every product page to confirm the item is claimable, then puts them into a **single checkout** — at most one captcha solve and a single order (usually a single receipt email).
+
+| Variable | Example | Notes |
+| --- | --- | --- |
+| `EPIC_AGGREGATE_CLAIM` | `true` | Enables aggregated claiming; defaults to `false` and behaves exactly like per-item claiming when off |
+
+Notes:
+
+- **Owned SKUs are skipped automatically**: Epic rejects the whole order as soon as it contains an item you already own (`offers_ownership_unsatisfied`), so the per-product button check (`Get` / `Add to Cart`) is required.
+- Any failure (button not found, checkout page not ready, confirmation not observed) falls back to per-item claiming, so the outcome matches the non-aggregated behavior at the cost of some extra time.
+- Experimental: verified with two mobile SKUs in a self-hosted environment; combinations of three or more SKUs are still being verified.
 
 ### 3. Run the workflow manually once
 
