@@ -1593,3 +1593,23 @@
   - **CI 与配置（#39 / #42 / #43）**：工作流固定 `runs-on: ubuntu-24.04`，采纳 PR #27 的 `concurrency` 互斥组防止同账号并发认证，并完善 Actions 失败摘要分类与最近脱敏错误行展示；`EpicSettings` 覆写 `validate_api_key` 允许空值，由 `llm_configuration_error` 输出明确的 Secrets/Variables 配置诊断。
   - **运行时与 PR 收口（PR #34 / #37 / #38 / #30）**：修正 PR #34 中 `self.epic_games._capture_purchase_debug` 调用路径与多账号选择器匹配优先级；PC 订单预检同步改为 `offerId` 优先匹配；清理 3 处 `is_visible(timeout=...)`；为 Camoufox 增加 `UnknownProperty` 属性过滤保护与降级识别；GLM 点选兼容拆分元组字符串列表；`hcaptcha_adapter` 为 `/checkcaptcha/` 处理增加按实例加锁与已入队 `pass` 保护（不整体合入存在冲突与回归风险的 PR #27）。
   - **验证结果**（经用户授权运行本地单元测试）：在无任何 API Key 的干净环境下执行 `EPIC_BROWSER_SMOKE=1 .venv/bin/python -m pytest -q`，全部 **128 passed**（含脱敏测试、0 元/购物车护栏、配置测试、移动端/会话测试，以及 Playwright Firefox 与 Camoufox 本地离线 HTML 浏览器 Smoke 测试）；`scripts/check_hcaptcha_contract.py`、`ruff check`、变更文件 `black --check -C -l 100`、`py_compile`、workflow YAML 校验和 `git diff --check` 全部通过。未执行线上真实 Epic 账号登录与 hCaptcha 求解，需推送后或本地配置 `.env` 进行端到端验证。
+
+## 2026-11-29
+### 新增「聚合领取」：把本周免费 SKU 拼成一次结账（Refs #35）
+
+- 现象：逐条领取时每个 SKU 都要独立打开商品页、点 `Get`、过结账安全校验、提交并生成一封订单邮件；一周 3 个 SKU（PC + Android + iOS）在 2026-11-15 的实测中耗时 31 分 38 秒，其中结账安全校验被触发 6 次（该次运行使用旧版上游 + 测试分支，不是当前 master）。Epic 的结账页本身支持同一 sandbox 的多个 offer 进同一张订单（`https://store.epicgames.com/purchase?offers=1-<sandboxId>-<offerId>&offers=...#/`），社区工具因此至多解一次验证码、只产生一笔订单（邮件通常也只有一封）。
+- 影响范围：Docker 自托管与 GitHub Actions 均可用，默认关闭（`EPIC_AGGREGATE_CLAIM=false`），失败自动退化回逐条领取，不改变现有默认行为。
+- 根因判断：尝试把聚合链接直接塞进既有即时结账流程时失败——`_wait_for_purchase_state()` 是为「商品页 + `webPurchaseContainer` 弹层」设计的，每轮要先等设备不支持弹窗（1 秒）、扫描整页文本、遍历 hCaptcha 子帧，25 秒预算在「独立 Checkout 页面」（`#/free-checkout`，没有 purchase iframe）上会被这些前置检查吃光，容器探测一次都没执行到（2026-11-24 日志：触发后 31.6 秒直接报 `Instant checkout never reached a checkout container`，期间没有任何 checkout 容器日志）。**具体是哪一步耗掉这 31.6 秒尚未证实**：`_visible_hcaptcha_frame_urls()` 里 `frame.frame_element()` 未传超时、以及 `_handle_device_not_supported_modal(timeout_ms=1000)` 每轮空等 1 秒，两个候选都能解释且都不打日志。因此聚合流程不复用该循环，改为就地判断聚合页自己的信号。
+- 改动文件：
+  - `app/services/epic_aggregated_service.py`（新增）
+  - `app/services/epic_games_service.py`
+  - `.env.example`
+  - `.github/workflows/epic-gamer.yml`
+  - `docs/maintenance-log.md`
+- 处理结果：
+  - 新增独立模块 `epic_aggregated_service.py`：先逐个商品页读 CTA、只保留真正的 `Get / Add to Cart`（`confirm-order` 遇到已拥有的 offer 会整单 404 `offers_ownership_unsatisfied` / `purchase_limit_error`，而订单历史接口只返回最近 10 单，早年的领取记录不在其中）→ 拼接 `purchase?offers=...#/` 链接 → 等 `Add to library` 按钮出现（聚合页真正的就绪信号）→ 复用既有零元护栏 `_assert_checkout_zero_total()` → 只有出现可见的 `challenge-view` 挑战面板才调用 `_resolve_checkout_security_check()` → 提交（三步降级：常规点击 / 强制点击 / DOM 点击；实测聚合页对常规点击有遮挡，`force-click` 才成功）→ 以订单历史首页 `offerId` 为准核账。
+  - `add_promotion_to_cart()` 在逐条循环前只加一个钩子：开关打开且待领 SKU ≥ 2 时调用聚合模块，成功则从列表里摘掉已确认的项；模块导入用 `try/except ImportError` 包裹，缺文件时行为与从前完全一致。
+  - 开关：`EPIC_AGGREGATE_CLAIM`（默认 false）。任何一步失败都只记录日志并返回空集合，由逐条流程接手，因此聚合失败不会丢掉当周领取机会。
+  - 真机验证（2026-11-29，自托管 Docker，本周 6 个 SKU）：`Bread and Fred` 单条正常下单（订单 `F2611291108417140`）；`A Tiny Sticker Tale` Android + iOS 两件由**本模块**一次结单（订单 `F2611291205414318`，一封邮件里两个游戏）；`Firestone` 三平台首次聚合被整单拒绝（PC 已在库 → 404 `offers_ownership_unsatisfied`），加入 CTA 过滤后 Android + iOS 两件一次结单（订单 `F2611291127319268`；这笔是**独立探针**直接请求同一结账 URL 得到的，用于确认「已拥有 SKU 必须剔除」的假设，不是模块自身产出）。
+  - 静态检查：`py_compile` 通过；`ruff check` 与 `master` 基线逐条一致（42 条既有告警，无新增）；`black -C -l 100 --check` 新增模块通过、主文件只保留既有重排差异；`git diff --check` 干净。
+  - 已知限制：核账只读订单历史第一页（最近 10 单），批量领取与历史订单同批出现且首页已满时以页面信号为线索；跨 sandbox 混单（多个 `namespace` 进同一张订单）未单独验证，本次实测成功的两笔订单都是同一 sandbox；3 个及以上 SKU 一次结单未成功跑过；**核账步骤在最终版本上尚未真机复跑** —— 2026-11-29 20:05 那次下单成功后旧版核账调用了不存在的方法并抛 `AttributeError`，已改为模块内自读订单历史，但修复后本周免费游戏已领完，无法复测。

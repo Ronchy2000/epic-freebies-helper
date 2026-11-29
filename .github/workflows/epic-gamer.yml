@@ -101,6 +101,8 @@ jobs:
           # EPIC_MOBILE_IOS=true，无需改工作流文件。
           EPIC_MOBILE_ANDROID: ${{ vars.EPIC_MOBILE_ANDROID || 'false' }}
           EPIC_MOBILE_IOS: ${{ vars.EPIC_MOBILE_IOS || 'false' }}
+          # 聚合领取（默认关闭）：把本周所有免费 SKU 拼成一次结账，只过一次验证码。
+          EPIC_AGGREGATE_CLAIM: ${{ vars.EPIC_AGGREGATE_CLAIM || 'false' }}
           MPLBACKEND: Agg
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PYTHONPATH: app
