@@ -5,11 +5,27 @@ from pathlib import Path
 os.environ.setdefault("MPLBACKEND", "Agg")
 
 from hcaptcha_challenger.agent import AgentConfig
+from hcaptcha_challenger.models import INV
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
 from extensions.hcaptcha_adapter import apply_hcaptcha_drag_patch
 from extensions.llm_adapter import apply_llm_patch
+
+# hcaptcha-challenger 0.19.0 does not sanitize the payload-branch cache key.
+_INVALID_CACHE_KEY_TRANSLATION = str.maketrans("", "", "".join(INV) + '"\r')
+
+
+class _SafeChallengePayload:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def __getattr__(self, name):
+        return getattr(self._payload, name)
+
+    def get_requester_question(self, language="en"):
+        question = self._payload.get_requester_question(language)
+        return question.translate(_INVALID_CACHE_KEY_TRANSLATION)
 
 # --- 核心路径定义 ---
 PROJECT_ROOT = Path(__file__).parent
@@ -89,6 +105,11 @@ class EpicSettings(AgentConfig):
     cache_dir: Path = HCAPTCHA_DIR.joinpath(".cache")
     challenge_dir: Path = HCAPTCHA_DIR.joinpath(".challenge")
     captcha_response_dir: Path = HCAPTCHA_DIR.joinpath(".captcha")
+
+    def create_cache_key(self, captcha_payload=None, request_type="type", prompt="unknown"):
+        if captcha_payload is not None:
+            captcha_payload = _SafeChallengePayload(captcha_payload)
+        return super().create_cache_key(captcha_payload, request_type, prompt)
 
     ENABLE_APSCHEDULER: bool = Field(default=True)
     TASK_TIMEOUT_SECONDS: int = Field(default=900)
