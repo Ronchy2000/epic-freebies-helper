@@ -914,6 +914,20 @@ class EpicAuthorization:
                     logger.success("Epic Games is already logged in (session confirmed on retry)")
                     return True
 
+            # 绝大多数“需要重新登录”只是 8h / 24h 的会话 token 过期：EPIC_SSO_RM（记住我）
+            # 通常还在，走一次商店 SSO 端点即可无密码、无验证码换回会话（真机实测约 11 秒）。
+            # 先试静默续期，失败才走密码登录，避免每周都赌一次登录验证码。
+            if await self._establish_store_session(timeout_seconds=60):
+                await self._goto_claim_page()
+                if await self._has_account_session():
+                    logger.success(
+                        "Epic session restored silently via the store SSO endpoint"
+                    )
+                    return True
+                logger.warning(
+                    "Silent store session hand-off succeeded but the account probe still failed"
+                )
+
             try:
                 if await self._login():
                     return True
