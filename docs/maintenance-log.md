@@ -1593,3 +1593,20 @@
   - **CI 与配置（#39 / #42 / #43）**：工作流固定 `runs-on: ubuntu-24.04`，采纳 PR #27 的 `concurrency` 互斥组防止同账号并发认证，并完善 Actions 失败摘要分类与最近脱敏错误行展示；`EpicSettings` 覆写 `validate_api_key` 允许空值，由 `llm_configuration_error` 输出明确的 Secrets/Variables 配置诊断。
   - **运行时与 PR 收口（PR #34 / #37 / #38 / #30）**：修正 PR #34 中 `self.epic_games._capture_purchase_debug` 调用路径与多账号选择器匹配优先级；PC 订单预检同步改为 `offerId` 优先匹配；清理 3 处 `is_visible(timeout=...)`；为 Camoufox 增加 `UnknownProperty` 属性过滤保护与降级识别；GLM 点选兼容拆分元组字符串列表；`hcaptcha_adapter` 为 `/checkcaptcha/` 处理增加按实例加锁与已入队 `pass` 保护（不整体合入存在冲突与回归风险的 PR #27）。
   - **验证结果**（经用户授权运行本地单元测试）：在无任何 API Key 的干净环境下执行 `EPIC_BROWSER_SMOKE=1 .venv/bin/python -m pytest -q`，全部 **128 passed**（含脱敏测试、0 元/购物车护栏、配置测试、移动端/会话测试，以及 Playwright Firefox 与 Camoufox 本地离线 HTML 浏览器 Smoke 测试）；`scripts/check_hcaptcha_contract.py`、`ruff check`、变更文件 `black --check -C -l 100`、`py_compile`、workflow YAML 校验和 `git diff --check` 全部通过。未执行线上真实 Epic 账号登录与 hCaptcha 求解，需推送后或本地配置 `.env` 进行端到端验证。
+
+
+### 2026-12-05 会话失效时先静默续期，避免每周重新登录
+
+- 现象：
+  - 自托管 Docker（挂载 `./volumes` 持久化 profile）每周运行一次，两次间隔远超会话 token 的 8h / 24h 寿命。旧行为在 `isloggedin != "true"` 时直接进入 `_login()`（邮箱密码 + hCaptcha），等于每周赌一次登录验证码：2026-12-04 那次解了 3 分 41 秒才通过，2026-11-29 那次连续 5 轮、40 分钟后认证失败退出。
+- 根因判断：
+  - 会过期的是会话 token（`EPIC_EG1` / `storeTokenExpires` 8 小时、账号门户 `EPIC_AUTH_007c0bfe` 24 小时、`EPIC_SSO` 8 小时）；`EPIC_SSO_RM`（记住我）长期有效（浏览器签发约 399 天、账号门户签发 35 天）。
+  - 只要 `EPIC_SSO_RM` 还在，走一次商店 SSO 端点（`switch-account` → 点选已记录账号）即可无密码、无验证码换回会话——这正是 `_establish_store_session()` 做的事情，但原先只有 `_login()` 成功之后才会调用它。
+  - 实测：profile 的 8h / 24h token 全部过期、仅剩 `EPIC_SSO_RM` 时，该路径 11 秒完成续期；续期后 `EPIC_EG1`、`EPIC_SSO`、`EPIC_BEARER_TOKEN` 被重新签发，订单历史接口（`www` 域）正常返回并解析出 15 条订单项。`accounts.epicgames.com` 的门户 cookie 不会被续期，领取链路不依赖它。
+- 改动文件：
+  - `app/services/epic_authorization_service.py`：`invoke()` 在进入 `_login()` 之前先调用 `_establish_store_session()`，成功后用既有订单历史探针复核；复核不通过才回退到密码登录。
+- 处理结果：
+  - 真机验证（自托管 Docker + 持久化 profile，2026-12-05 16:39）：`Epic Store session established via the store SSO endpoint` → `Epic account session verified via order history endpoint` → `Epic session restored silently via the store SSO endpoint` → `Authentication completed`，全程无 `Login success`、无验证码；整轮 74.9 秒（对照 2026-12-04 的 9 分钟），进程 exit 0。
+  - 若 `EPIC_SSO_RM` 也已过期，仍回退到原有密码登录，行为不变。
+  - 订单历史探针必须打 `www.epicgames.com`（该域认证依赖 `EPIC_SSO`）；若改成 `accounts.epicgames.com`，静默续期后会误判未登录并踢回密码登录。
+  - `python -m py_compile` 通过；按仓库规则未运行单元测试。
