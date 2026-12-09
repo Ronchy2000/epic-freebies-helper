@@ -137,9 +137,9 @@ If you also want to claim Epic's mobile (Android / iOS) weekly freebies, add the
 | `EPIC_MOBILE_ANDROID` | `true` | Claims Android weekly freebies; off by default |
 | `EPIC_MOBILE_IOS` | `true` | Claims iOS weekly freebies; off by default |
 
-The two platforms can be enabled independently and never affect each other. Android products are available globally; **Epic ships the iOS products for European Union accounts only** — a non-EU account can open the product page yet still be rejected at checkout, so verify it manually on your own account before enabling iOS.
+The two switches can be configured independently. See [Epic's official mobile store information](https://store.epicgames.com/mobile/?lang=en-US) for installation availability by region. Being able to install the store or open a product page does not guarantee that your account can claim the offer. Check manually with your own account before enabling iOS.
 
-For the same game, the PC / Android / iOS listings are three separate products and each must be claimed once. Mobile product pages differ from PC ones (no in-page purchase overlay; checkout happens on a standalone page), which the app detects automatically.
+PC, Android, and iOS versions of the same game are separate products and must be claimed individually. Mobile offers may open a standalone checkout page rather than an in-page purchase overlay.
 
 If you use `GLM`, start with this set:
 
@@ -313,7 +313,7 @@ If you want to reproduce the same entrypoint locally, use the repository's built
 
 `.env`, `.venv`, and `app/volumes/` are already ignored by `.gitignore`, so they will not be committed to GitHub.
 
-`.env` supports the same mobile switches (`EPIC_MOBILE_ANDROID=true` / `EPIC_MOBILE_IOS=true`), matching the GitHub Actions Variables.
+Local mobile switches use the same names as the Actions Variables, but must be passed to the process environment. For example: `EPIC_MOBILE_ANDROID=true ENABLE_APSCHEDULER=false uv run app/deploy.py`. If the switches are set only in `.env`, use `ENABLE_APSCHEDULER=false uv run --env-file .env app/deploy.py` to load them and run once.
 
 > [!TIP]
 > If your password or API key contains `$`, `\`, `#`, or `` ` ``, wrap the value in single quotes (e.g. `EPIC_PASSWORD='abc$def'`) so that `python-dotenv` does not treat `$xxx` as variable interpolation and silently drop characters. GitHub Actions Secrets are not affected.

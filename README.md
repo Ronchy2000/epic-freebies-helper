@@ -145,9 +145,9 @@ WXPush 与 Telegram 相互独立、可同时启用。受微信模板消息限制
 | `EPIC_MOBILE_ANDROID` | `true` | 开启 Android 端周免领取，默认 `false` |
 | `EPIC_MOBILE_IOS` | `true` | 开启 iOS 端周免领取，默认 `false` |
 
-两端可以独立开关、互不影响。Android 商品全球可用；**iOS 商品由 Epic 仅向欧盟区账号开放**——非欧盟账号能打开商品页，但结账时仍可能被拒，建议先在自己的账号上手动确认一次再开启。
+两个开关可以独立设置。[Epic 官方移动端说明](https://store.epicgames.com/mobile/?lang=en-US)列出了各地区的商店安装支持情况。能安装商店或打开商品页不代表当前账号能领取该商品；启用 iOS 前建议先用自己的账号手动确认。
 
-同一个游戏的 PC / Android / iOS 是三份独立商品，需要各自领取；移动端商品页与 PC 不同（没有页面内的购买弹层，结账在独立页面完成），程序会自动识别。
+同一个游戏的 PC / Android / iOS 版本是独立商品，需要分别领取；移动端商品可能在独立页面结账，而不是在商品页内弹出购买窗口。
 
 如果你使用 `GLM`，建议先按下面这组填写：
 
@@ -330,7 +330,7 @@ All week-free games are already in the library
 
 `.env`、`.venv`、`app/volumes/` 都已经被 `.gitignore` 忽略，不会被提交到 GitHub。
 
-`.env` 里同样支持移动端开关（`EPIC_MOBILE_ANDROID=true` / `EPIC_MOBILE_IOS=true`），与 GitHub Actions 的 Variables 一一对应。
+本地移动端开关与 Actions Variables 同名，但必须传入进程环境。例如：`EPIC_MOBILE_ANDROID=true ENABLE_APSCHEDULER=false uv run app/deploy.py`。如果开关仅写在 `.env`，请用 `ENABLE_APSCHEDULER=false uv run --env-file .env app/deploy.py` 显式加载并只运行一次。
 
 > [!TIP]
 > 如果你的密码或 API Key 含有 `$`、`\`、`#`、`` ` `` 等字符，请用单引号包起来，例如 `EPIC_PASSWORD='abc$def'`，避免 `python-dotenv` 把 `$xxx` 当成变量插值丢失字符。GitHub Actions Secrets 不受此影响。
