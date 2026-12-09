@@ -1593,3 +1593,10 @@
   - **CI 与配置（#39 / #42 / #43）**：工作流固定 `runs-on: ubuntu-24.04`，采纳 PR #27 的 `concurrency` 互斥组防止同账号并发认证，并完善 Actions 失败摘要分类与最近脱敏错误行展示；`EpicSettings` 覆写 `validate_api_key` 允许空值，由 `llm_configuration_error` 输出明确的 Secrets/Variables 配置诊断。
   - **运行时与 PR 收口（PR #34 / #37 / #38 / #30）**：修正 PR #34 中 `self.epic_games._capture_purchase_debug` 调用路径与多账号选择器匹配优先级；PC 订单预检同步改为 `offerId` 优先匹配；清理 3 处 `is_visible(timeout=...)`；为 Camoufox 增加 `UnknownProperty` 属性过滤保护与降级识别；GLM 点选兼容拆分元组字符串列表；`hcaptcha_adapter` 为 `/checkcaptcha/` 处理增加按实例加锁与已入队 `pass` 保护（不整体合入存在冲突与回归风险的 PR #27）。
   - **验证结果**（经用户授权运行本地单元测试）：在无任何 API Key 的干净环境下执行 `EPIC_BROWSER_SMOKE=1 .venv/bin/python -m pytest -q`，全部 **128 passed**（含脱敏测试、0 元/购物车护栏、配置测试、移动端/会话测试，以及 Playwright Firefox 与 Camoufox 本地离线 HTML 浏览器 Smoke 测试）；`scripts/check_hcaptcha_contract.py`、`ruff check`、变更文件 `black --check -C -l 100`、`py_compile`、workflow YAML 校验和 `git diff --check` 全部通过。未执行线上真实 Epic 账号登录与 hCaptcha 求解，需推送后或本地配置 `.env` 进行端到端验证。
+
+### 2026-12-10 修复运行产物因缓存目录名被拒绝上传（#47 / PR #48）
+
+- 现象：Actions run `46435882103` 的领取步骤成功，但 `Upload runtime artifacts` 因路径包含 `?` 而失败。
+- 根因判断：`hcaptcha-challenger` 的 `create_cache_key()` 在处理挑战 payload 时直接使用题目文本作为目录名，未应用无 payload 分支已有的清理规则。
+- 改动文件：`app/settings.py`、`docs/maintenance-log.md`。
+- 处理结果：只对传给上游路径生成函数的题目文本清理非法字符，额外处理双引号和回车；清理后的空字符串或点目录使用固定名称。保留原始 payload 序列化、原有上传范围及领取行为，不新增凭据读取或日志。静态核对了依赖实现与 GitHub 产物路径规则；未执行测试或重新运行 Actions。

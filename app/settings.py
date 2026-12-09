@@ -25,7 +25,9 @@ class _SafeChallengePayload:
 
     def get_requester_question(self, language="en"):
         question = self._payload.get_requester_question(language)
-        return question.translate(_INVALID_CACHE_KEY_TRANSLATION)
+        sanitized = question.translate(_INVALID_CACHE_KEY_TRANSLATION)
+        return "unknown" if sanitized in {"", ".", ".."} else sanitized
+
 
 # --- 核心路径定义 ---
 PROJECT_ROOT = Path(__file__).parent
