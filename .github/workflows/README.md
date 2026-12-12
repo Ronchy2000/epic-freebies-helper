@@ -7,7 +7,7 @@
 
 当前仓库已经内置 [`.github/workflows/epic-gamer.yml`](epic-gamer.yml)，推荐直接使用它来定时执行。
 
-默认定时已经改成每周一次：`北京时间周四 23:20`（GitHub cron 使用 `UTC 15:20`）。这个时间点放在 Epic 周免刷新之后，更适合作为默认设置。
+每周任务跟随美国太平洋时间，冬夏令时均安排在通常的 08:00 刷新后 20 分钟。
 
 ## 工作流做了什么
 
@@ -25,9 +25,10 @@
 
 ## 默认运行时间
 
-- 默认 schedule：每周四一次
-- GitHub cron：`20 15 * * 4`
-- 对应时间：`UTC 周四 15:20` / `北京时间周四 23:20`
+- 每周计划为 `20 8 * * 4`，时区为 `America/Los_Angeles`，即太平洋时间周四 08:20。
+- 美国夏令时对应北京时间周四 23:20，冬令时对应北京时间周五 00:20。
+
+连送期间，在 Settings → Secrets and variables → Actions → Variables 中添加**仓库变量** `EPIC_HOLIDAY_DAILY`，值设为 `true`。每年 12 月和 1 月（按太平洋日期），周四以外的六天也会在 08:20 执行同一任务。活动结束后删除变量即可跳过额外任务，节省 Actions 分钟数和模型用量。GitHub 定时任务可能延迟或丢失，短期优惠即将到期时可用 **Run workflow** 手动补跑。
 
 如果你想改成自己的时间，直接编辑 [`.github/workflows/epic-gamer.yml`](epic-gamer.yml) 里的 `schedule` 即可。最方便的方式是在 GitHub 网页里打开这个文件，点右上角铅笔按钮，修改 `cron` 后提交。
 

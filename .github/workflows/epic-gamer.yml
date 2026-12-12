@@ -3,9 +3,12 @@ name: Epic Awesome Gamer (Scheduled)
 on:
   workflow_dispatch: # 手动触发
   schedule:
-    # 每周四 UTC 15:20 运行一次（北京时间周四 23:20）
-    # 该时间点放在 Epic 周免刷新之后，避免过早触发。
-    - cron: '20 15 * * 4'
+    # 跟随太平洋时间的冬夏令时，在通常的 08:00 刷新后执行。
+    - cron: '20 8 * * 4'
+      timezone: America/Los_Angeles
+    # 假日连送可选补充其余六天，周四仍走上面的计划。
+    - cron: '20 8 * 1,12 0-3,5-6'
+      timezone: America/Los_Angeles
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -27,7 +30,9 @@ jobs:
     timeout-minutes: ${{ fromJSON(vars.JOB_TIMEOUT_MINUTES || '60') }}
 
     # 默认不在主仓库自身执行定时任务；Fork 后的仓库会正常运行。
-    if: github.repository != 'Ronchy2000/epic-freebies-helper'
+    if: >-
+      github.repository != 'Ronchy2000/epic-freebies-helper' &&
+      (github.event.schedule != '20 8 * 1,12 0-3,5-6' || vars.EPIC_HOLIDAY_DAILY == 'true')
 
     steps:
       - name: Checkout repository

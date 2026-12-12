@@ -51,7 +51,7 @@
 | 领取结果通知 | 可选发送 Telegram / WXPush（微信）运行摘要 |
 | 多账号支持 | 可选；不配置时保持原有单账号行为 |
 | 验证码处理 | 支持登录验证码和 checkout 二次安全校验 |
-| 定时执行 | 默认每周四晚通过 GitHub Actions 运行一次，可自行调整 |
+| 定时执行 | 默认太平洋时间每周四 08:20 运行。12 月和 1 月可开启[假日每日领取](.github/workflows/README.md)（`EPIC_HOLIDAY_DAILY=true`） |
 
 ---
 
