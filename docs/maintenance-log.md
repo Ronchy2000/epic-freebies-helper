@@ -1614,3 +1614,19 @@
 - 根因判断：固定 UTC 时刻不随太平洋时间切换，原计划只覆盖周四。
 - 改动文件：`.github/workflows/epic-gamer.yml`、根目录和 `.github/workflows/` 下的 `README.md`、`README.en.md`、`docs/maintenance-log.md`。
 - 处理结果：按太平洋时间周四 08:20 调度，仓库变量 `EPIC_HOLIDAY_DAILY=true` 可在 12 月和 1 月补齐其余六天。静态核对 YAML、冬夏时差、跨年日期和手动触发条件，未执行测试或实际领取。
+
+### 2026-12-05 会话失效时先静默续期，避免每周重新登录
+
+- 现象：
+  - 自托管 Docker（挂载 `./volumes` 持久化 profile）每周运行一次，两次间隔远超会话 token 的 8h / 24h 寿命。旧行为在 `isloggedin != "true"` 时直接进入 `_login()`（邮箱密码 + hCaptcha），等于每周赌一次登录验证码：2026-12-04 那次解了 3 分 41 秒才通过，2026-11-29 那次连续 5 轮、40 分钟后认证失败退出。
+- 根因判断：
+  - 会过期的是会话 token（`EPIC_EG1` / `storeTokenExpires` 8 小时、账号门户 `EPIC_AUTH_007c0bfe` 24 小时、`EPIC_SSO` 8 小时）；`EPIC_SSO_RM`（记住我）长期有效（浏览器签发约 399 天、账号门户签发 35 天）。
+  - 只要 `EPIC_SSO_RM` 还在，走一次商店 SSO 端点（`switch-account` → 点选已记录账号）即可无密码、无验证码换回会话——这正是 `_establish_store_session()` 做的事情，但原先只有 `_login()` 成功之后才会调用它。
+  - 实测：profile 的 8h / 24h token 全部过期、仅剩 `EPIC_SSO_RM` 时，该路径 11 秒完成续期；续期后 `EPIC_EG1`、`EPIC_SSO`、`EPIC_BEARER_TOKEN` 被重新签发，订单历史接口（`www` 域）正常返回并解析出 15 条订单项。`accounts.epicgames.com` 的门户 cookie 不会被续期，领取链路不依赖它。
+- 改动文件：
+  - `app/services/epic_authorization_service.py`：`invoke()` 在进入 `_login()` 之前先调用 `_establish_store_session()`，成功后用既有订单历史探针复核；复核不通过才回退到密码登录。
+- 处理结果：
+  - 真机验证（自托管 Docker + 持久化 profile，2026-12-05 16:39）：`Epic Store session established via the store SSO endpoint` → `Epic account session verified via order history endpoint` → `Epic session restored silently via the store SSO endpoint` → `Authentication completed`，全程无 `Login success`、无验证码；整轮 74.9 秒（对照 2026-12-04 的 9 分钟），进程 exit 0。
+  - 若 `EPIC_SSO_RM` 也已过期，仍回退到原有密码登录，行为不变。
+  - 订单历史探针必须打 `www.epicgames.com`（该域认证依赖 `EPIC_SSO`）；若改成 `accounts.epicgames.com`，静默续期后会误判未登录并踢回密码登录。
+  - `python -m py_compile` 通过；按仓库规则未运行单元测试。

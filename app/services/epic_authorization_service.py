@@ -33,6 +33,9 @@ URL_STORE_SSO = (
     "&redirect_uri=https%3A%2F%2Fstore.epicgames.com%2Ffree-games%3Flang%3Den-US"
     "&client_id=875a3b57d3a640a6b7f9b4e883463ab4"
 )
+# 静默续期在一次认证流程内的最大尝试次数。凭据状态在一轮内基本不变，多次尝试只用于
+# 容忍单次页面渲染/网络抖动，避免失败时每一轮重试都空等一次完整超时。
+SILENT_HANDOFF_MAX_ATTEMPTS = 2
 
 
 class EpicAuthenticationFatalError(RuntimeError):
@@ -886,6 +889,7 @@ class EpicAuthorization:
         self._last_captcha_totp_refresh_at = 0.0
 
         max_attempts = settings.AUTH_MAX_ATTEMPTS
+        silent_handoff_attempts = 0
         for attempt in range(1, max_attempts + 1):
             await self._goto_claim_page()
 
@@ -913,6 +917,27 @@ class EpicAuthorization:
                 if await self._has_account_session():
                     logger.success("Epic Games is already logged in (session confirmed on retry)")
                     return True
+
+            # 会话 token（8h/24h）过期时 EPIC_SSO_RM 往往仍有效：先走商店 SSO 端点静默续期，
+            # 订单探针复核通过就不再走密码登录。
+            if silent_handoff_attempts < SILENT_HANDOFF_MAX_ATTEMPTS:
+                silent_handoff_attempts += 1
+                if await self._establish_store_session(timeout_seconds=60):
+                    await self._goto_claim_page()
+                    if await self._has_account_session():
+                        logger.success(
+                            "Epic session restored silently via the store SSO endpoint"
+                        )
+                        return True
+                    logger.warning(
+                        "Silent store session hand-off succeeded but the account probe still failed"
+                    )
+                else:
+                    logger.info(
+                        "Silent store session hand-off unavailable ({}/{})",
+                        silent_handoff_attempts,
+                        SILENT_HANDOFF_MAX_ATTEMPTS,
+                    )
 
             try:
                 if await self._login():
