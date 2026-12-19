@@ -33,6 +33,15 @@ try:
 except ImportError:  # pragma: no cover - 模块缺失时保持原有行为
     append_mobile_promotions = None
 
+try:
+    from services.epic_aggregated_service import (
+        aggregate_claim_enabled,
+        claim_aggregated_batch,
+    )
+except ImportError:  # pragma: no cover - 模块缺失时退化到逐条领取
+    aggregate_claim_enabled = None
+    claim_aggregated_batch = None
+
 URL_CLAIM = "https://store.epicgames.com/en-US/free-games"
 URL_LOGIN = (
     f"https://www.epicgames.com/id/login?lang=en-US&noHostRedirect=true&redirectUrl={URL_CLAIM}"
@@ -2189,6 +2198,16 @@ class EpicGames:
         has_pending_cart_items = False
         instant_claimed = 0
         failed_urls: List[str] = []
+
+        if (
+            aggregate_claim_enabled is not None
+            and aggregate_claim_enabled()
+            and len(promotions) > 1
+        ):
+            claimed_ids = await claim_aggregated_batch(self, page, promotions)
+            if claimed_ids:
+                instant_claimed += len(claimed_ids)
+                promotions = [p for p in promotions if p.id not in claimed_ids]
 
         for promotion in promotions:
             url = promotion.url
