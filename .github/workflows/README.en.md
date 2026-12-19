@@ -7,7 +7,7 @@ Language versions:
 
 The repository already includes [`.github/workflows/epic-gamer.yml`](epic-gamer.yml). Using it directly is the recommended way to run scheduled claims.
 
-The default schedule is now once per week: `Thursday 23:20 China Standard Time` (`UTC 15:20` in GitHub cron). That puts the run after the weekly Epic refresh, which is a better default for most users.
+The weekly run follows Pacific time so it stays 20 minutes after the usual 08:00 refresh year-round.
 
 ## What the Workflow Does
 
@@ -25,9 +25,10 @@ The workflow is triggered by GitHub `schedule` and `workflow_dispatch`. APSchedu
 
 ## Default Schedule
 
-- Default schedule: once every Thursday
-- GitHub cron: `20 15 * * 4`
-- Time: `Thursday 15:20 UTC` / `Thursday 23:20 China Standard Time`
+- Weekly schedule: `20 8 * * 4` in `America/Los_Angeles` (Thursday 08:20 Pacific).
+- China time: Thursday 23:20 during US daylight saving time or Friday 00:20 during US standard time.
+
+For daily giveaways, set the **repository variable** `EPIC_HOLIDAY_DAILY` to `true` under Settings → Secrets and variables → Actions → Variables. Each December and January (Pacific dates), the same job also runs at 08:20 on the other six days. Remove the variable after the event to skip those extra jobs and save Actions minutes and model usage. GitHub may delay or drop scheduled runs. Use **Run workflow** if a short offer is about to expire.
 
 If you want a different time, edit the `schedule` section inside [`.github/workflows/epic-gamer.yml`](epic-gamer.yml). The easiest way is to open that file on GitHub, click the pencil icon, update the cron line, and commit the change.
 
