@@ -2236,7 +2236,7 @@ class EpicGames:
             # ------------------------------------------------------------
 
             # 1. 找到当前商店的购买 CTA（轮询全部候选选择器，避免慢速线路未渲染完误判）
-            purchase_btn = await self._find_purchase_cta(page, timeout_ms=12000)
+            purchase_btn = await self._find_purchase_cta(page, timeout_ms=40000)
 
             # 2. 如果等待后依然未找到可见购买按钮：
             #    不再通过扫描整页文本来假定“已拥有”（见 Issue #41），仅以订单历史中的
