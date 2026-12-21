@@ -2244,6 +2244,28 @@ class EpicGames:
             cta_visible = False
             with suppress(Exception):
                 cta_visible = await purchase_btn.is_visible()
+
+            # 1b. 首次打开商品页可能整页没渲染出购买按钮（实测同一页面重开后 9~30 秒内
+            #     按钮即稳定出现）。按钮不可见时重开页面再找最多 2 次，避免慢加载被误判 unconfirmed。
+            for reload_attempt in range(1, 3):
+                if cta_visible:
+                    break
+                logger.warning(
+                    "Purchase CTA not visible after wait; reloading product page and retrying "
+                    "({}/2) - title='{}' url='{}'",
+                    reload_attempt,
+                    game_title,
+                    url,
+                )
+                try:
+                    await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                    await page.wait_for_timeout(4000)
+                except Exception as reload_err:
+                    logger.debug("Product page reload for CTA retry failed - err={!r}", reload_err)
+                purchase_btn = await self._find_purchase_cta(page, timeout_ms=25000)
+                with suppress(Exception):
+                    cta_visible = await purchase_btn.is_visible()
+
             if not cta_visible:
                 if await self._is_promotion_in_order_history(promotion):
                     logger.success(
