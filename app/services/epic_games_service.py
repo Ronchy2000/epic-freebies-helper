@@ -2246,13 +2246,13 @@ class EpicGames:
                 cta_visible = await purchase_btn.is_visible()
 
             # 1b. 首次打开商品页可能整页没渲染出购买按钮（实测同一页面重开后 9~30 秒内
-            #     按钮即稳定出现）。按钮不可见时重开页面再找最多 2 次，避免慢加载被误判 unconfirmed。
-            for reload_attempt in range(1, 3):
+            #     按钮即稳定出现）。按钮不可见时重开页面再找最多 3 次，避免慢加载被误判 unconfirmed。
+            for reload_attempt in range(1, 4):
                 if cta_visible:
                     break
                 logger.warning(
                     "Purchase CTA not visible after wait; reloading product page and retrying "
-                    "({}/2) - title='{}' url='{}'",
+                    "({}/3) - title='{}' url='{}'",
                     reload_attempt,
                     game_title,
                     url,
@@ -2267,6 +2267,9 @@ class EpicGames:
                     cta_visible = await purchase_btn.is_visible()
 
             if not cta_visible:
+                # 先抓现场再查订单历史：订单历史探针会把当前页面导航到 JSON 接口，
+                # 放在它之后截图只能拿到订单 JSON，看不到商品页真实状态（锁区/验证页/空页）。
+                await self._capture_purchase_debug(page, "button_missing", url)
                 if await self._is_promotion_in_order_history(promotion):
                     logger.success(
                         "Purchase button not visible, but promotion is confirmed in order history - "
@@ -2281,7 +2284,6 @@ class EpicGames:
                     game_title,
                     url,
                 )
-                await self._capture_purchase_debug(page, "button_missing", url)
                 failed_urls.append(url)
                 continue
 
