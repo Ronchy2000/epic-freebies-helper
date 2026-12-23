@@ -37,6 +37,11 @@ URL_STORE_SSO = (
 # 容忍单次页面渲染/网络抖动，避免失败时每一轮重试都空等一次完整超时。
 SILENT_HANDOFF_MAX_ATTEMPTS = 2
 
+# 登录失败后的退避：连续快速重试会让 Epic 风控升级（Incorrect response → Cloudflare 人机验证），
+# 隔几十秒再试反而更容易通过。第 n 次失败后等待 min(45 * n, 180) 秒。
+AUTH_RETRY_BACKOFF_SECONDS = 45
+AUTH_RETRY_BACKOFF_MAX_SECONDS = 180
+
 
 class EpicAuthenticationFatalError(RuntimeError):
     pass
@@ -957,6 +962,16 @@ class EpicAuthorization:
                 with suppress(Exception):
                     await self.page.context.clear_cookies()
                 await self._replace_page()
+                backoff_seconds = min(
+                    AUTH_RETRY_BACKOFF_SECONDS * attempt, AUTH_RETRY_BACKOFF_MAX_SECONDS
+                )
+                logger.info(
+                    "Backing off {}s before authentication attempt {}/{}",
+                    backoff_seconds,
+                    attempt + 1,
+                    max_attempts,
+                )
+                await asyncio.sleep(backoff_seconds)
 
         logger.error("Epic Games authentication failed after {} attempts", max_attempts)
         return False

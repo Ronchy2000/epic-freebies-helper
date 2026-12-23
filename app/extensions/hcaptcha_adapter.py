@@ -304,7 +304,6 @@ def _extract_outline_targets(
     task_canvas = image[origin_y:, origin_x:]
     hsv = cv2.cvtColor(task_canvas, cv2.COLOR_BGR2HSV)
     outline_mask = ((hsv[:, :, 1] < 100) & (hsv[:, :, 2] > 140)).astype(np.uint8) * 255
-    outline_mask[:, int(task_canvas.shape[1] * 0.68) :] = 0
     outline_mask = cv2.morphologyEx(outline_mask, cv2.MORPH_CLOSE, np.ones((3, 3), dtype=np.uint8))
 
     count, labels, stats, _ = cv2.connectedComponentsWithStats(outline_mask)
@@ -313,7 +312,7 @@ def _extract_outline_targets(
         x, y, width, height, area = (int(value) for value in stats[index])
         if not (400 <= area <= 3000 and width >= 35 and height >= 35):
             continue
-        if x >= task_canvas.shape[1] * 0.68 or y >= task_canvas.shape[0] * 0.88:
+        if y >= task_canvas.shape[0] * 0.88:
             continue
 
         component = (labels == index).astype(np.uint8) * 255
@@ -531,7 +530,7 @@ async def _resolve_outline_paths(
     if crumb_id < 0 or crumb_id >= len(tasklist):
         return None
     entities = getattr(tasklist[crumb_id], "entities", None) or []
-    if len(entities) < 2:
+    if not entities:
         return None
 
     question = ""

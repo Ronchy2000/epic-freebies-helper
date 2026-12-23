@@ -54,6 +54,10 @@ URL_PROMOTIONS = "https://store-site-backend-static.ak.epicgames.com/freeGamesPr
 URL_PRODUCT_PAGE = "https://store.epicgames.com/en-US/p/"
 URL_PRODUCT_BUNDLES = "https://store.epicgames.com/en-US/bundles/"
 URL_ORDER_HISTORY = "https://www.epicgames.com/account/v2/payment/ajaxGetOrderHistory"
+# checkout hCaptcha 失败后的退避（毫秒）：连续秒重试容易让 Epic 升级风控，
+# 第 n 次失败等待 min(15s * n, 45s) 再继续。
+CHECKOUT_CAPTCHA_BACKOFF_MS = 15000
+CHECKOUT_CAPTCHA_BACKOFF_MAX_MS = 45000
 PURCHASE_IFRAME_SELECTOR = (
     "//iframe[contains(@id, 'webPurchaseContainer') or contains(@src, 'purchase')]"
 )
@@ -1622,6 +1626,7 @@ class EpicGames:
 
             await page.wait_for_timeout(2500)
 
+            solve_failed = False
             try:
                 remaining_seconds = max(1.0, max_wait_ms / 1000 - (time.monotonic() - started_at))
                 challenge_signal = await wait_for_challenge_signal(
@@ -1633,6 +1638,7 @@ class EpicGames:
                     ),
                 )
                 if challenge_signal is not ChallengeSignal.SUCCESS:
+                    solve_failed = True
                     logger.warning(
                         "Checkout hCaptcha did not succeed | attempt={} | signal={} | url={}",
                         attempt,
@@ -1640,6 +1646,7 @@ class EpicGames:
                         url,
                     )
             except Exception as err:
+                solve_failed = True
                 logger.warning(
                     f"Checkout security check solve attempt failed (attempt {attempt}): {err}"
                 )
@@ -1648,7 +1655,18 @@ class EpicGames:
                         page, f"checkout_security_check_failed_{attempt}", url
                     )
 
-            await page.wait_for_timeout(1500)
+            if solve_failed:
+                backoff_ms = min(CHECKOUT_CAPTCHA_BACKOFF_MS * attempt, CHECKOUT_CAPTCHA_BACKOFF_MAX_MS)
+                remaining_ms = max(0, int(max_wait_ms - (time.monotonic() - started_at) * 1000))
+                logger.info(
+                    "Checkout hCaptcha attempt {} failed; backing off before retry | backoff_ms={} | url={}",
+                    attempt,
+                    backoff_ms,
+                    url,
+                )
+                await page.wait_for_timeout(min(1500 + backoff_ms, remaining_ms))
+            else:
+                await page.wait_for_timeout(1500)
 
             if await self._is_claimed_state(page, url):
                 logger.success(
