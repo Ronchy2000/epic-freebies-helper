@@ -54,6 +54,10 @@ URL_PROMOTIONS = "https://store-site-backend-static.ak.epicgames.com/freeGamesPr
 URL_PRODUCT_PAGE = "https://store.epicgames.com/en-US/p/"
 URL_PRODUCT_BUNDLES = "https://store.epicgames.com/en-US/bundles/"
 URL_ORDER_HISTORY = "https://www.epicgames.com/account/v2/payment/ajaxGetOrderHistory"
+# checkout hCaptcha 失败后的退避（毫秒）：连续秒重试容易让 Epic 升级风控，
+# 第 n 次失败等待 min(15s * n, 45s) 再继续。
+CHECKOUT_CAPTCHA_BACKOFF_MS = 15000
+CHECKOUT_CAPTCHA_BACKOFF_MAX_MS = 45000
 PURCHASE_IFRAME_SELECTOR = (
     "//iframe[contains(@id, 'webPurchaseContainer') or contains(@src, 'purchase')]"
 )
@@ -116,8 +120,8 @@ FREE_GAME_RATE_LIMIT_MARKERS = (
     "YOUR ACCOUNT IS UNABLE TO DOWNLOAD ANY MORE FREE GAMES",
     "PLEASE WAIT 24 HOURS BEFORE TRYING TO REDEEM A FREE GAME AGAIN",
 )
-INSTANT_CHECKOUT_TIMEOUT_MS = 15 * 60 * 1000
-RECONCILIATION_CHECKOUT_TIMEOUT_MS = 2 * 60 * 1000
+INSTANT_CHECKOUT_TIMEOUT_MS = 26 * 60 * 1000
+RECONCILIATION_CHECKOUT_TIMEOUT_MS = 4 * 60 * 1000
 PurchaseContainer = FrameLocator | Frame | Page
 
 
@@ -1622,6 +1626,7 @@ class EpicGames:
 
             await page.wait_for_timeout(2500)
 
+            solve_failed = False
             try:
                 remaining_seconds = max(1.0, max_wait_ms / 1000 - (time.monotonic() - started_at))
                 challenge_signal = await wait_for_challenge_signal(
@@ -1633,6 +1638,7 @@ class EpicGames:
                     ),
                 )
                 if challenge_signal is not ChallengeSignal.SUCCESS:
+                    solve_failed = True
                     logger.warning(
                         "Checkout hCaptcha did not succeed | attempt={} | signal={} | url={}",
                         attempt,
@@ -1640,6 +1646,7 @@ class EpicGames:
                         url,
                     )
             except Exception as err:
+                solve_failed = True
                 logger.warning(
                     f"Checkout security check solve attempt failed (attempt {attempt}): {err}"
                 )
@@ -1648,7 +1655,18 @@ class EpicGames:
                         page, f"checkout_security_check_failed_{attempt}", url
                     )
 
-            await page.wait_for_timeout(1500)
+            if solve_failed:
+                backoff_ms = min(CHECKOUT_CAPTCHA_BACKOFF_MS * attempt, CHECKOUT_CAPTCHA_BACKOFF_MAX_MS)
+                remaining_ms = max(0, int(max_wait_ms - (time.monotonic() - started_at) * 1000))
+                logger.info(
+                    "Checkout hCaptcha attempt {} failed; backing off before retry | backoff_ms={} | url={}",
+                    attempt,
+                    backoff_ms,
+                    url,
+                )
+                await page.wait_for_timeout(min(1500 + backoff_ms, remaining_ms))
+            else:
+                await page.wait_for_timeout(1500)
 
             if await self._is_claimed_state(page, url):
                 logger.success(
@@ -2236,7 +2254,7 @@ class EpicGames:
             # ------------------------------------------------------------
 
             # 1. 找到当前商店的购买 CTA（轮询全部候选选择器，避免慢速线路未渲染完误判）
-            purchase_btn = await self._find_purchase_cta(page, timeout_ms=12000)
+            purchase_btn = await self._find_purchase_cta(page, timeout_ms=40000)
 
             # 2. 如果等待后依然未找到可见购买按钮：
             #    不再通过扫描整页文本来假定“已拥有”（见 Issue #41），仅以订单历史中的
@@ -2244,7 +2262,32 @@ class EpicGames:
             cta_visible = False
             with suppress(Exception):
                 cta_visible = await purchase_btn.is_visible()
+
+            # 1b. 首次打开商品页可能整页没渲染出购买按钮（实测同一页面重开后 9~30 秒内
+            #     按钮即稳定出现）。按钮不可见时重开页面再找最多 3 次，避免慢加载被误判 unconfirmed。
+            for reload_attempt in range(1, 4):
+                if cta_visible:
+                    break
+                logger.warning(
+                    "Purchase CTA not visible after wait; reloading product page and retrying "
+                    "({}/3) - title='{}' url='{}'",
+                    reload_attempt,
+                    game_title,
+                    url,
+                )
+                try:
+                    await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                    await page.wait_for_timeout(4000)
+                except Exception as reload_err:
+                    logger.debug("Product page reload for CTA retry failed - err={!r}", reload_err)
+                purchase_btn = await self._find_purchase_cta(page, timeout_ms=25000)
+                with suppress(Exception):
+                    cta_visible = await purchase_btn.is_visible()
+
             if not cta_visible:
+                # 先抓现场再查订单历史：订单历史探针会把当前页面导航到 JSON 接口，
+                # 放在它之后截图只能拿到订单 JSON，看不到商品页真实状态（锁区/验证页/空页）。
+                await self._capture_purchase_debug(page, "button_missing", url)
                 if await self._is_promotion_in_order_history(promotion):
                     logger.success(
                         "Purchase button not visible, but promotion is confirmed in order history - "
@@ -2259,7 +2302,6 @@ class EpicGames:
                     game_title,
                     url,
                 )
-                await self._capture_purchase_debug(page, "button_missing", url)
                 failed_urls.append(url)
                 continue
 

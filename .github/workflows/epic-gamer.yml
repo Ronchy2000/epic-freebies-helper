@@ -59,13 +59,37 @@ jobs:
           PYTHONPATH: app
         run: uv run python scripts/check_hcaptcha_contract.py
 
-      # 增加 GITHUB_TOKEN 以降低 Camoufox 下载时的 403 频率限制。
+      # Camoufox 二进制缓存：GitHub 托管 runner 共享出口 IP，未鉴权的
+      # api.github.com 配额（60 次/小时）经常被打满，`camoufox fetch` 会 403。
+      # 锁定的 camoufox 0.4.x 不读取 GITHUB_TOKEN，因此只能靠缓存绕过；
+      # 首次成功后续运行直接命中缓存，不再请求 GitHub API。
+      - name: Restore Camoufox cache
+        id: camoufox-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/camoufox
+          key: camoufox-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          save-always: true
+
+      # 缓存未命中时重试，避开临时 403 限流窗口。
       # 即使这里失败，运行时也可以回退到 Playwright Firefox。
       - name: Install Camoufox
+        if: steps.camoufox-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: uv run camoufox fetch
+        run: |
+          for i in 1 2 3 4 5 6; do
+            echo "camoufox fetch attempt $i/6"
+            if uv run camoufox fetch; then
+              echo "camoufox fetch succeeded"
+              exit 0
+            fi
+            echo "camoufox fetch failed (likely GitHub API 403 rate limit); retry in 40s"
+            sleep 40
+          done
+          echo "camoufox fetch exhausted retries; falling back to Playwright Firefox"
+          exit 1
 
       - name: Install Playwright Firefox fallback
         run: uv run playwright install firefox
