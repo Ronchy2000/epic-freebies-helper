@@ -1316,9 +1316,7 @@ def apply_gemini_patch(settings: Any):
                     base_url = f"{base_url}/gemini"
 
                 kwargs["http_options"] = types.HttpOptions(base_url=base_url)
-                logger.info(
-                    f"🚀 Gemini 兼容补丁已应用 | 模型: {settings.GEMINI_MODEL} | 地址: {base_url}"
-                )
+                logger.info("Gemini 兼容补丁已应用 | 模型: {}", settings.GEMINI_MODEL)
             else:
                 logger.info(f"🚀 Gemini 官方接口已应用默认配置 | 模型: {settings.GEMINI_MODEL}")
             orig_init(self, *args, **kwargs)
@@ -1365,9 +1363,7 @@ def apply_glm_patch(settings: Any):
         genai.Client = GLMCompatibleGenAIClient
         if not _limit_glm_provider_attempts():
             logger.warning("GLM provider retry budget could not be configured")
-        logger.info(
-            f"🚀 GLM 兼容补丁已应用 | 模型: {settings.GLM_MODEL} | 地址: {settings.GLM_BASE_URL}"
-        )
+        logger.info("GLM 兼容补丁已应用 | 模型: {}", settings.GLM_MODEL)
     except Exception as exc:
         logger.error(f"❌ GLM 兼容补丁加载失败: {exc}")
 

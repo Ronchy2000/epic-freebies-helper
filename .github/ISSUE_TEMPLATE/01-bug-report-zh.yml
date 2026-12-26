@@ -10,7 +10,7 @@ body:
         提交前请先区分仓库可见性：
 
         - 如果你的 fork 是公开仓库，请提供本次运行的 GitHub Actions 链接。
-        - 如果你的 fork 是私有仓库，请上传本次运行实际出现的 artifact zip；维护者无法直接访问私有仓库的 Actions 页面和运行产物。
+        - 私有仓库请提供版本、失败步骤和脱敏日志片段。请勿上传原始压缩包、页面、凭据或 Cookie。
 
         运行链接查找方法：
         打开你这次失败或异常的 workflow 运行页面，进入具体 job 页面后，直接复制浏览器地址栏链接并粘贴到下面，一般链接形如 `https://github.com/<your-account>/<your-repo>/actions/runs/24829120566/job/72672761254`。
@@ -19,10 +19,10 @@ body:
     id: workflow_run_url
     attributes:
       label: GitHub Actions 运行链接
-      description: 公开 fork 请填写；私有 fork 如果无法提供可访问链接，请在后面的补充信息中说明并上传 artifact zip
+      description: 公开仓库可填写运行链接，私有仓库可留空。
       placeholder: https://github.com/<your-account>/<your-repo>/actions/runs/24829120566/job/72672761254
     validations:
-      required: true
+      required: false
 
   - type: dropdown
     id: repo_visibility
@@ -74,4 +74,4 @@ body:
     id: extra
     attributes:
       label: 其他补充信息
-      description: 可选。可以补充截图、怀疑原因、账号环境信息等；如果是私有 fork，请在这里明确说明你上传了哪些 artifact zip。
+      description: 可补充失败前后的时间、状态和错误码。请先移除邮箱、密钥、验证码、订单号和链接参数。

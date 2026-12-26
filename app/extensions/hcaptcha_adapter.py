@@ -696,6 +696,19 @@ def _apply_empty_checkcaptcha_patch() -> None:
 def apply_hcaptcha_drag_patch() -> None:
     _apply_empty_checkcaptcha_patch()
 
+    # The pinned library returns None here, then immediately calls .locator() on it.
+    original_frame_locator = RoboticArm.get_challenge_frame_locator
+    if not getattr(original_frame_locator, "_epic_frame_guard", False):
+
+        async def require_challenge_frame(self: RoboticArm):
+            frame = await original_frame_locator(self)
+            if frame is None:
+                raise RuntimeError("hCaptcha challenge frame unavailable")
+            return frame
+
+        require_challenge_frame._epic_frame_guard = True
+        RoboticArm.get_challenge_frame_locator = require_challenge_frame
+
     if not getattr(RoboticArm.challenge_image_label_select, "_epic_point_bounds_patch", False):
 
         async def patched_challenge_image_label_select(self: RoboticArm, job_type: Any):

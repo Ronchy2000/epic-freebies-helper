@@ -1650,3 +1650,20 @@
   - 真机验证（2026-11-29，自托管 Docker，本周 6 个 SKU）：`Bread and Fred` 单条正常下单（订单 `F2611291108417140`）；`A Tiny Sticker Tale` Android + iOS 两件由**本模块**一次结单（订单 `F2611291205414318`，一封邮件里两个游戏）；`Firestone` 三平台首次聚合被整单拒绝（PC 已在库 → 404 `offers_ownership_unsatisfied`），加入 CTA 过滤后 Android + iOS 两件一次结单（订单 `F2611291127319268`；这笔是**独立探针**直接请求同一结账 URL 得到的，用于确认「已拥有 SKU 必须剔除」的假设，不是模块自身产出）。
   - 静态检查：`py_compile` 通过；`ruff check` 与 `master` 基线逐条一致（42 条既有告警，无新增）；`black -C -l 100 --check` 新增模块通过、主文件只保留既有重排差异；`git diff --check` 干净。
   - 已知限制：核账只读订单历史第一页（最近 10 单），批量领取与历史订单同批出现且首页已满时以页面信号为线索；跨 sandbox 混单（多个 `namespace` 进同一张订单）未单独验证，本次实测成功的两笔订单都是同一 sandbox；3 个及以上 SKU 一次结单未成功跑过；**核账步骤在最终版本上尚未真机复跑** —— 2026-11-29 20:05 那次下单成功后旧版核账调用了不存在的方法并抛 `AttributeError`，已改为模块内自读订单历史，但修复后本周免费游戏已领完，无法复测。
+
+## 2026-12-27
+### 登录结果与诊断数据保护（#41、#53、#54）
+
+- 现象：组件报告成功后 Epic 仍可能拒绝或迟迟不确认登录。验证框消失后出现空对象异常，未启用验证器的账号也出现 `login_mfa`。旧版曾输出明文凭据，当前版本仍有完整登录响应、配置和原始页面进入诊断渠道的风险。
+- 根因判断：挑战组件只提供局部信号。依赖未找到验证框会返回空对象，通用等待分支复用了 MFA 标签。登录响应和诊断文件未按用途限制字段，命令行异常还可能绕过已脱敏的日志渠道。SSO 选择页用邮箱域名或首行匹配会选错账号。
+- 改动文件：`app/services/epic_authorization_service.py`、`app/extensions/hcaptcha_adapter.py`、`app/extensions/hcaptcha_runtime.py`、`app/extensions/llm_adapter.py`、`app/settings.py`、`app/utils.py`、`app/deploy.py`、`app/services/telegram_notification_service.py`、`.github/workflows/epic-gamer.yml`、中英文 Bug 模板、仓库和工作流中英文 README、`docs/advanced*.md`、`tests/test_claim_verification.py`。
+- 结果：区分组件信号、Epic 拒绝和等待超时，保留缺少验证框的明确原因。账号选择要求唯一完整邮箱，匹配失败时不代选。停止打印完整配置、登录响应和 URL 参数，通知错误摘要先脱敏。Actions 仅上传指定日志及促销数据，截图仅限私有仓库，排除原始 HTML、页面文本和挑战缓存。旧运行产物不会追溯清理。
+- 边界：#54 的两次公开运行均基于 `cba3ae8`，各有五轮登录确认超时，均出现过组件成功信号及验证框缺失。尚无证据将登录失败归因于特定网络或模型。未复现私有运行，未验证新会话登录成功率。
+
+### 结账核对与重复提交保护（#41、#50，复查 #44）
+
+- 现象：商品未入库时，其他区域的文案或不同平台的订单可能造成误报。提交后页面响应慢，验证框消失，后续核对耗时且缺少订单查询结果。聚合领取可能输出下单响应正文并重复提交未确认项。
+- 根因判断：最终复核仍有整页模糊匹配，通知按共享的 namespace 归类。缺失 iframe 的文本读取可能等待默认超时。旧逻辑短时间内重复点击，再用结账标签打开订单历史，复核时还可能重新下单。
+- 改动文件：`app/services/epic_games_service.py`、`app/services/epic_aggregated_service.py`、`app/services/epic_collection_summary_service.py`、`.env.example`、`.github/workflows/epic-gamer.yml`、中英文 README 和进阶文档、`tests/test_checkout_state_machine.py`、`tests/test_claim_verification.py`。
+- 结果：核对商品地址、可见的明确拥有文案或有佐证的确认信息，优先匹配购买订单的 offerId。单品提交后观察请求与页面状态，禁止强制连点。复核用独立标签读取订单，记录 `matched`、`not_found` 或 `unavailable`，不在复核阶段下单。聚合领取默认关闭，提交前检查零元总价，提交后未确认项只核对。限制领取和安全拦截继续向上传递。
+- 验证：增加离线回归用例。按仓库规则未执行测试、登录或下单。修改的 Python 文件通过 Ruff 及内存编译，工作流和 Issue 模板通过 YAML 解析，九段脚本通过 `bash -n`，差异通过 `git diff --check`。订单仅核对最近一页，未查到记录不代表订单失败。#31 的加购前购物车保护仍需单独处理。

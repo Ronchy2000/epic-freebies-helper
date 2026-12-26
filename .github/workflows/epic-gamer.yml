@@ -106,7 +106,7 @@ jobs:
           # EPIC_MOBILE_IOS=true，无需改工作流文件。
           EPIC_MOBILE_ANDROID: ${{ vars.EPIC_MOBILE_ANDROID || 'false' }}
           EPIC_MOBILE_IOS: ${{ vars.EPIC_MOBILE_IOS || 'false' }}
-          # 聚合领取（默认关闭）：把本周所有免费 SKU 拼成一次结账，只过一次验证码。
+          # 聚合领取默认关闭，尝试合并结账，提交后只核对结果。
           EPIC_AGGREGATE_CLAIM: ${{ vars.EPIC_AGGREGATE_CLAIM || 'false' }}
           MPLBACKEND: Agg
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -136,7 +136,7 @@ jobs:
               echo
               echo "- Share successful runs here: [Share your successful runs here / 成功领取的来这里留言！ #3](https://github.com/Ronchy2000/epic-freebies-helper/discussions/3)"
               echo "- If the game was already in your library, Epic may not send a separate confirmation email. Review the logs and artifacts when verification is needed."
-              echo "- If you later report an issue from a private fork, upload the artifact zip files because maintainers cannot access private Actions pages."
+              echo "- Share only redacted log excerpts in issues. Never attach raw artifacts or credentials."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -220,10 +220,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: epic-runtime-${{ github.run_id }}
-          path: |
-            app/volumes/runtime/
-            app/volumes/hcaptcha/.challenge/
-          include-hidden-files: true
+          path: app/volumes/runtime/promotions.json
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: Upload log artifacts
@@ -231,13 +229,18 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: epic-logs-${{ github.run_id }}
-          path: app/volumes/logs/
+          path: |
+            app/volumes/logs/runtime.log
+            app/volumes/logs/error.log
           retention-days: 7
 
       - name: Upload screenshot artifacts
-        if: always()
+        if: always() && github.event.repository.private == true
         uses: actions/upload-artifact@v7
         with:
           name: epic-screenshots-${{ github.run_id }}
-          path: app/volumes/screenshots/
+          path: |
+            app/volumes/screenshots/**/*.png
+            app/volumes/runtime/purchase_debug/*.png
+          if-no-files-found: ignore
           retention-days: 7

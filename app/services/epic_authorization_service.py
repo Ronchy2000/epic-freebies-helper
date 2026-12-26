@@ -8,8 +8,10 @@
 import asyncio
 import json
 import os
+import re
 import time
 from contextlib import suppress
+from urllib.parse import urlsplit
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 
@@ -59,22 +61,40 @@ class EpicAuthorization:
         self._last_captcha_totp_refresh_at = 0.0
 
     async def _on_response_anything(self, r: Response):
-        if r.request.method != "POST" or "talon" in r.url:
+        if r.request.method != "POST":
             return
 
+        endpoint = urlsplit(r.url)
+        host = endpoint.hostname or ""
+        if host != "epicgames.com" and not host.endswith(".epicgames.com"):
+            return
+        if not endpoint.path.startswith(
+            ("/id/api/login", "/id/api/analytics", "/account/v2/refresh-csrf")
+        ):
+            return
         with suppress(Exception):
             result = await r.json()
-            result_json = json.dumps(result, indent=2, ensure_ascii=False)
-
-            if "/id/api/login" in r.url and result.get("errorCode"):
-                self._login_error_signal.put_nowait(result)
-                logger.error(f"{r.request.method} {r.url} - {result_json}")
-            elif "/id/api/analytics" in r.url and result.get("accountId"):
-                self._is_login_success_signal.put_nowait(result)
-            elif "/account/v2/refresh-csrf" in r.url and result.get("success", False) is True:
-                self._is_refresh_csrf_signal.put_nowait(result)
-            # else:
-            #     logger.debug(f"{r.request.method} {r.url} - {result_json}")
+            if not isinstance(result, dict) or r.frame.page != self.page:
+                return
+            if endpoint.path.startswith("/id/api/login") and result.get("errorCode"):
+                code = result["errorCode"]
+                if code not in (
+                    "errors.com.epicgames.accountportal.captcha_invalid",
+                    "errors.com.epicgames.accountportal.csrf_token_invalid",
+                    "errors.com.epicgames.accountportal.mfa_code_invalid",
+                    "errors.com.epicgames.common.two_factor_authentication.required",
+                    "errors.com.epicgames.account.invalid_account_credentials",
+                ):
+                    code = "unknown_error"
+                self._login_error_signal.put_nowait({"errorCode": code})
+                logger.warning("Epic login response | status={} | code={}", r.status, code)
+            elif endpoint.path.startswith("/id/api/analytics") and result.get("accountId"):
+                self._is_login_success_signal.put_nowait(True)
+            elif (
+                endpoint.path.startswith("/account/v2/refresh-csrf")
+                and result.get("success") is True
+            ):
+                self._is_refresh_csrf_signal.put_nowait(True)
 
     @staticmethod
     def _drain_queue(queue: asyncio.Queue):
@@ -493,6 +513,7 @@ class EpicAuthorization:
                     await submit_fresh_totp(error_code)
                     continue
 
+                logger.warning("Epic login outcome=rejected | code={}", error_code)
                 raise RuntimeError(error_code)
 
             if not self._is_login_success_signal.empty():
@@ -520,7 +541,7 @@ class EpicAuthorization:
                 try:
                     challenge_signal = await wait_for_challenge_signal(
                         agent,
-                        context="login_mfa",
+                        context="login_mfa" if self._is_mfa_page() else "login_outcome",
                         timeout_seconds=min(
                             settings.EXECUTION_TIMEOUT + settings.RESPONSE_TIMEOUT + 5,
                             max(1.0, deadline - time.monotonic()),
@@ -536,11 +557,7 @@ class EpicAuthorization:
                             challenge_signal.value,
                             self.page.url,
                         )
-                except Exception as err:
-                    logger.warning(
-                        "Login captcha solve attempt failed during authentication outcome | err={!r}",
-                        err,
-                    )
+                except Exception:
                     extend_deadline("captcha-attempt", 90)
 
                 if challenge_solved and self._is_mfa_page():
@@ -575,6 +592,7 @@ class EpicAuthorization:
 
             await self.page.wait_for_timeout(500)
 
+        logger.warning("Epic login outcome=timeout | no login confirmation received")
         raise PlaywrightTimeoutError("Timed out waiting for Epic login outcome")
 
     async def _replace_page(self) -> None:
@@ -601,7 +619,7 @@ class EpicAuthorization:
         except PlaywrightTimeoutError:
             return False
         except Exception as err:
-            logger.warning("Could not resubmit Epic password form after captcha reset: {!r}", err)
+            logger.warning("Could not resubmit Epic password form | error={}", type(err).__name__)
             return False
 
     async def _submit_login_or_accept_challenge(self) -> None:
@@ -693,21 +711,18 @@ class EpicAuthorization:
             if count == 0:
                 logger.warning("Store sign-in chooser exposed no account row")
                 return False
-            if count > 1:
-                full_email = (settings.EPIC_EMAIL or "").strip()
-                domain = full_email.rsplit("@", 1)[-1].strip() if "@" in full_email else ""
-                for candidate_filter in (full_email, domain):
-                    if not candidate_filter:
-                        continue
-                    narrowed = rows.filter(has_text=candidate_filter)
-                    if await narrowed.count() >= 1:
-                        rows = narrowed
-                        break
-            await rows.first.click(timeout=10000, no_wait_after=True)
+            email = (settings.EPIC_EMAIL or "").strip()
+            if "@" not in email:
+                return False
+            matches = rows.filter(has_text=re.compile(rf"(?<!\S){re.escape(email)}(?!\S)", re.I))
+            if await matches.count() != 1:
+                logger.warning("Store sign-in chooser has no unique matching account")
+                return False
+            await matches.click(timeout=10000, no_wait_after=True)
             logger.info("Selected the remembered account on the store sign-in chooser")
             return True
         except PlaywrightError as err:
-            logger.warning("Failed to select the Epic account on the sign-in chooser: {!r}", err)
+            logger.warning("Store account selection failed | error={}", type(err).__name__)
             return False
 
     async def _ensure_store_session_ready(self, timeout_seconds: int = 45) -> None:
@@ -851,7 +866,7 @@ class EpicAuthorization:
 
             if not login_confirmed:
                 await self._await_login_outcome(point_url, agent, timeout_seconds=10)
-            logger.success("Login success")
+            logger.info("Epic login signal received | store session verification pending")
 
             if self._needs_mfa_setup_prompt() and not await self._dismiss_mfa_setup_prompt(
                 timeout_ms=30000
@@ -865,12 +880,16 @@ class EpicAuthorization:
             logger.success("Epic store session verification success")
             return True
         except Exception as err:
-            logger.warning(f"Login attempt failed: {err!r}")
-            sr = SCREENSHOTS_DIR.joinpath("authorization")
-            sr.mkdir(parents=True, exist_ok=True)
+            logger.warning("Login attempt failed | error={}", type(err).__name__)
             with suppress(Exception):
+                sr = SCREENSHOTS_DIR.joinpath("authorization")
+                sr.mkdir(parents=True, exist_ok=True)
                 await redact_totp_inputs(self.page)
-            await self.page.screenshot(path=sr.joinpath(f"login-{int(time.time())}.png"))
+                await self.page.screenshot(
+                    path=sr.joinpath(f"login-{int(time.time())}.png"),
+                    mask=[self.page.locator("input")],
+                    timeout=5000,
+                )
             if isinstance(err, EpicAuthenticationFatalError):
                 logger.error(
                     "Epic account requires two-factor authentication. Configure EPIC_TOTP_SECRET "

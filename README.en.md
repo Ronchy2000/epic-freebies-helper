@@ -240,7 +240,7 @@ Notes:
 
 ### Aggregated Claiming (optional, experimental)
 
-When several free SKUs are available in the same week (PC and mobile both count), aggregated claiming opens every product page to confirm the item is claimable, then puts them into a **single checkout** — at most one captcha solve and a single order (usually a single receipt email).
+When several free SKUs are available (including PC and mobile), aggregated claiming checks each product page and attempts a single checkout. Epic may still request multiple security checks.
 
 | Variable | Example | Notes |
 | --- | --- | --- |
@@ -249,7 +249,7 @@ When several free SKUs are available in the same week (PC and mobile both count)
 Notes:
 
 - **Owned SKUs are skipped automatically**: Epic rejects the whole order as soon as it contains an item you already own (`offers_ownership_unsatisfied`), so the per-product button check (`Get` / `Add to Cart`) is required.
-- Any failure (button not found, checkout page not ready, confirmation not observed) falls back to per-item claiming, so the outcome matches the non-aggregated behavior at the cost of some extra time.
+- An unavailable checkout page or button falls back to per-item claiming before submission. An unverified zero total or redemption limit stops checkout. After a submission attempt, the helper checks orders and product pages without resubmitting unconfirmed items in the same run.
 - Experimental: verified with two mobile SKUs in a self-hosted environment; combinations of three or more SKUs are still being verified.
 
 ### 3. Run the workflow manually once
@@ -285,35 +285,9 @@ If the logs show repeated retries and you cancel the run manually, like the exam
 
 ## Run Logs and Artifacts
 
-Each GitHub Actions run attempts to upload the artifacts below. GitHub only shows artifacts that actually contain files, so different users may see only some of them. That is normal.
+Download `epic-logs-<run_id>` from **Artifacts** on the Actions run page. Start with `runtime.log` and `error.log`. `epic-runtime-<run_id>` only contains the public promotion list `promotions.json`. Only private repositories upload `epic-screenshots-<run_id>` when login or checkout screenshots exist. Raw pages and challenge caches stay out of artifacts.
 
-| Artifact | Content | When it usually appears |
-| --- | --- |
-| `epic-logs-<run_id>` | Runtime logs | Almost every run |
-| `epic-runtime-<run_id>` | `promotions.json`, `purchase_debug` screenshots, and debug text | Common after the run reaches freebie discovery, product pages, or checkout |
-| `epic-screenshots-<run_id>` | Extra screenshots for login failures, risk-control pages, and auth debugging | Only when the login, risk-control, or auth flow saved screenshots |
-
-Download location:
-
-1. Open the specific Actions run page.
-2. Scroll to the bottom.
-3. Find `Artifacts`.
-4. Download the zip files.
-
-What to inspect first:
-
-| Package | What to inspect first |
-| --- | --- |
-| `epic-logs-<run_id>.zip` | After extraction, open the log files directly |
-| `epic-runtime-<run_id>.zip` | If present, check the screenshots and debug text inside `purchase_debug/` first |
-| `epic-screenshots-<run_id>.zip` | If present, check login, risk-control, or auth screenshots first |
-
-These files are generated and uploaded after each GitHub Actions run. They are not fixed directories pre-shipped in the repository root.
-
-If you need to open an issue, do not paste only a short log excerpt.
-
-- If your fork is public, the Actions run URL is usually enough because maintainers can inspect the run page directly.
-- If your fork is private, you must upload the artifact zip files that were actually generated for that run. Maintainers cannot access private Actions pages or private run artifacts.
+For public forks, include the Actions run URL if appropriate. For private forks, share the revision, failing step, expected result and redacted log excerpts. Remove emails, credentials, verification codes, cookies, order numbers and URL parameters. Never upload raw archives or pages.
 
 ---
 

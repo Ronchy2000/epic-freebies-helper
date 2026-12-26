@@ -10,7 +10,7 @@ body:
         Before submitting, first distinguish the visibility of your fork:
 
         - If your fork is public, provide the GitHub Actions run URL.
-        - If your fork is private, upload the artifact zip files that were actually generated for that run. Maintainers cannot access private Actions pages or private run artifacts.
+        - For private forks, include the revision, failing step and redacted log excerpts. Never attach raw archives, pages, credentials or cookies.
 
         How to find the run URL:
         Open the failed or suspicious workflow run, enter the specific job page, then copy the URL from your browser address bar and paste it below. A typical link looks like `https://github.com/<your-account>/<your-repo>/actions/runs/24829120566/job/72672761254`.
@@ -19,10 +19,10 @@ body:
     id: workflow_run_url
     attributes:
       label: GitHub Actions run URL
-      description: For public forks, paste the full URL. For private forks, explain in the extra context that you uploaded the artifact zip files.
+      description: Public forks may include a run URL. Leave this blank for private forks.
       placeholder: https://github.com/<your-account>/<your-repo>/actions/runs/24829120566/job/72672761254
     validations:
-      required: true
+      required: false
 
   - type: dropdown
     id: repo_visibility
@@ -74,4 +74,4 @@ body:
     id: extra
     attributes:
       label: Extra context
-      description: Optional. Add screenshots, suspected cause, environment details, or anything else useful. If this is a private fork, explicitly state which artifact zip files you uploaded.
+      description: Include timestamps, states and error codes. Remove emails, keys, verification codes, order numbers and URL parameters first.

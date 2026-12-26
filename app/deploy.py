@@ -11,7 +11,6 @@ using browser automation and scheduling capabilities.
 """
 
 import asyncio
-import json
 import signal
 from contextlib import suppress
 from datetime import datetime
@@ -37,7 +36,7 @@ from services.wxpush_notification_service import (
 )
 from settings import LOG_DIR
 from settings import settings
-from utils import init_log
+from utils import init_log, redact_sensitive_text
 
 # Initialize logging configuration for runtime, error, and serialization logs
 init_log(
@@ -114,6 +113,8 @@ async def execute_browser_tasks(headless: bool | str = True, *, collect_summary:
 
 async def _deliver_collection_summary(summary, *, account_label: str | None = None) -> None:
     """Fan the claim summary out to every configured notification channel."""
+    if summary.error_message:
+        summary.error_message = redact_sensitive_text(summary.error_message)
     if telegram_notifications_enabled():
         await send_collection_summary_to_telegram(summary, account_label=account_label)
     if wxpush_notifications_enabled():
@@ -282,14 +283,6 @@ async def deploy():
     """
     headless = resolve_headless_mode()
 
-    # Log sanitized configuration for debugging (never log plaintext email or secrets)
-    sj = settings.model_dump(mode="json")
-    if sj.get("EPIC_EMAIL"):
-        sj["EPIC_EMAIL"] = mask_email(str(sj["EPIC_EMAIL"]))
-    sj["headless"] = headless
-    logger.debug(
-        f"Starting deployment with configuration: {json.dumps(sj, indent=2, ensure_ascii=False)}"
-    )
     enabled_channels = []
     if telegram_notifications_enabled():
         enabled_channels.append("Telegram")
@@ -391,4 +384,9 @@ async def deploy():
 
 
 if __name__ == '__main__':
-    asyncio.run(deploy())
+    try:
+        asyncio.run(deploy())
+    except Exception:
+        # Keep the nonzero exit without printing a second, unfiltered traceback.
+        logger.exception("Deployment failed")
+        raise SystemExit(1) from None

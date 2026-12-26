@@ -244,7 +244,7 @@ user3@example.com:password3
 
 ### 聚合领取（可选，实验性）
 
-如果本周有多个免费 SKU（PC 与移动端都算），可以开启聚合领取：程序先逐个打开商品页确认可以领取，再把它们拼成**一次结账** —— 至多解一次验证码、只产生一笔订单（通常也只收到一封收据邮件）。
+如果本周有多个免费 SKU（含 PC 和移动端），可以开启聚合领取。程序先逐个打开商品页确认可领取，再尝试合并结账。Epic 仍可能要求多次验证。
 
 | 配置名 | 示例值 | 说明 |
 | --- | --- | --- |
@@ -253,7 +253,7 @@ user3@example.com:password3
 注意事项：
 
 - **已拥有的 SKU 会被自动跳过**：Epic 的结账接口只要遇到一件已拥有的商品就会整单拒绝（`offers_ownership_unsatisfied`），所以拼单前必须逐个商品页确认按钮是 `Get` / `Add to Cart`。
-- 任何环节失败（商品页读不到按钮、结账页没就绪、确认状态没等到）都会自动回退成逐条领取，最终结果与不开启时一致，只是多花一点时间。
+- 提交前若结账页未就绪或按钮不可操作，程序会回退到逐条领取。无法确认零元总价或遇到领取限制时停止。提交后只复核订单和商品页，未确认的商品不会在本轮再次提交。
 - 这是实验性功能：目前只在自托管环境验证过两个移动端 SKU 一次结单成功，三个及以上 SKU 的组合仍在验证中。
 
 ### 3. 手动运行一次
@@ -289,48 +289,9 @@ All week-free games are already in the library
 
 ## 运行日志与 Artifact
 
-每次 GitHub Actions 运行结束后，工作流会尝试上传下面这些 artifact。GitHub 只会显示实际有文件的 artifact，所以不同用户可能只看到其中一部分，这是正常现象。
+在 Actions 运行页面底部的 `Artifacts` 下载 `epic-logs-<run_id>`，先查看 `runtime.log` 和 `error.log`。`epic-runtime-<run_id>` 只包含公开促销数据 `promotions.json`。仅私有仓库会在有截图时上传 `epic-screenshots-<run_id>`（登录和结账截图）。原始页面和验证缓存不上传。
 
-| Artifact | 内容 | 通常什么时候出现 |
-| --- | --- |
-| `epic-logs-<run_id>` | 运行日志 | 基本每次运行都会有 |
-| `epic-runtime-<run_id>` | `promotions.json`、`purchase_debug` 截图和文本 | 已进入周免领取、商品页或 checkout 阶段时常见 |
-| `epic-screenshots-<run_id>` | 登录失败、风控页、授权页等额外截图 | 登录、风控或授权阶段保存过截图时才会有 |
-
-下载位置：
-
-1. 进入本次 Actions 运行页面
-2. 拉到页面底部
-3. 找到 `Artifacts`
-4. 下载 zip 文件
-
-说明：
-
-| 文件包 | 先看什么 |
-| --- | --- |
-| `epic-logs-<run_id>.zip` | 解压后直接看里面的日志文件 |
-| `epic-runtime-<run_id>.zip` | 如果存在，解压后优先看 `purchase_debug/` 里的截图和调试文本 |
-| `epic-screenshots-<run_id>.zip` | 如果存在，优先看登录页、风控页或授权页截图 |
-
-这些内容是 GitHub Actions 每次运行后打包上传的产物，不是仓库根目录里预置好的固定目录。
-
-如果你要提 issue，请不要只粘贴一小段日志。最有用的做法是：
-
-1. 打开出问题的 GitHub Actions 运行页面。
-2. 拉到页面底部，找到 `Artifacts`。
-3. 下载页面中实际出现的 artifact：
-   - `epic-logs-<run_id>.zip`：优先下载，通常每次都有
-   - `epic-runtime-<run_id>.zip`：如果页面中有这个包就下载
-   - `epic-screenshots-<run_id>.zip`：如果页面中有这个包就下载
-4. 新建 issue。
-5. 把这些 zip 直接拖进 issue 编辑框，或者点击附件按钮上传。
-
-这些 zip 里通常已经包含定位问题所需的完整日志、截图和 `purchase_debug` 文本。GitHub issue 支持直接上传 `.zip` 文件。
-
-补充说明：
-
-- 如果你的 fork 是公开仓库，通常附上本次 Actions 运行链接即可，维护者一般可以直接查看对应页面。
-- 如果你的 fork 是私有仓库，请务必上传本次运行实际出现的 artifact zip；维护者无法直接访问私有仓库的 Actions 页面和运行产物。
+公开仓库可附上 Actions 运行链接。私有仓库只需提供版本、失败步骤、预期结果和出错前后的脱敏日志。请删除邮箱、密码、密钥、验证码、Cookie、订单号及链接参数，不要上传原始压缩包或页面。
 
 ---
 

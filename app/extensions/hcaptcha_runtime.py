@@ -12,13 +12,20 @@ async def wait_for_challenge_signal(
     try:
         signal = await asyncio.wait_for(agent.wait_for_challenge(), timeout=timeout_seconds)
     except Exception as err:
+        reason = type(err).__name__
+        if str(err) == "hCaptcha challenge frame unavailable":
+            reason = "challenge frame unavailable"
         logger.warning(
-            "hCaptcha challenge wait failed | context={} | timeout={}s | err={!r}",
+            "hCaptcha challenge wait failed | context={} | timeout={}s | error={}",
             context,
             timeout_seconds,
-            err,
+            reason,
         )
         raise
 
-    logger.info("hCaptcha challenge result | context={} | signal={}", context, signal.value)
+    logger.info(
+        "hCaptcha component result | context={} | signal={} | Epic outcome unverified",
+        context,
+        signal.value,
+    )
     return signal

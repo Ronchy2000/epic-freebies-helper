@@ -169,7 +169,7 @@ GitHub 的共享出口 IP 可能被 Epic 风控。通常换个时间重新执行
 
 ![不要过早取消 Actions 运行](../../docs/images/faq/action-cancel-too-early.svg)
 
-新的工作流会尝试上传 `epic-screenshots-<run_id>`。这个 artifact 只有在登录、风控或授权阶段实际保存过截图时才会出现在页面底部；如果日志里只看到 `Timeout waiting for #email`、`Just a moment...`、`One more step` 这类提示，并且 Artifacts 区域里有截图包，优先看截图 artifact。
+`epic-runtime-<run_id>` 只包含公开促销数据 `promotions.json`。仅私有仓库会在有截图时上传 `epic-screenshots-<run_id>`（登录和结账截图）。原始页面和验证缓存不上传。
 
 ### 2. 日志里出现 `privacy-policy correction`
 
@@ -205,21 +205,4 @@ Epic 周免通常在每周四刷新。对大多数普通用户来说，把默认
 
 ## 如何提 issue 才方便排查
 
-如果你遇到的是“登录失败”“checkout 卡住”“日志显示失败但实际已领取”“日志显示成功但实际没入库”这类问题，请按下面步骤提 issue：
-
-1. 打开出问题的 GitHub Actions 运行页面。
-2. 滚动到页面底部的 `Artifacts` 区域。
-3. 下载页面里实际出现的 artifact：
-   - `epic-logs-<run_id>.zip`：运行日志，通常每次都有
-   - `epic-runtime-<run_id>.zip`：如果存在，里面通常有商品页、checkout 和 `purchase_debug` 信息
-   - `epic-screenshots-<run_id>.zip`：如果存在，里面通常是登录、风控或授权截图
-4. 到仓库的 `Issues` 页面新建 bug issue。
-5. 把下载到的 zip 直接拖进 issue 编辑框，或者点击附件按钮上传。
-6. 同时附上本次 Actions 运行链接，并简单说明“期望结果”和“实际结果”。
-
-不要只贴一小段控制台日志。很多 checkout / captcha / 页面状态问题，必须结合完整日志、`purchase_debug` 和截图一起看，才能真正定位。
-
-补充说明：
-
-- 如果你的 fork 是公开仓库，附上本次 Actions 运行链接通常就够了，维护者一般可以直接查看对应页面。
-- 如果你的 fork 是私有仓库，请务必上传本次运行实际出现的 artifact zip；维护者无法直接访问私有仓库的 Actions 页面和运行产物。
+公开仓库可附上 Actions 运行链接。私有仓库只需提供版本、失败步骤、预期结果和出错前后的脱敏日志。请删除邮箱、密码、密钥、验证码、Cookie、订单号及链接参数，不要上传原始压缩包或页面。

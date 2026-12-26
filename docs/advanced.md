@@ -153,10 +153,9 @@ uv run ruff check --fix
 
 曾经误把页面里的版权文本 `owned by ...` 当成了“已拥有”。
 
-后来修正成：
+核对时先看商品地址，再看该商品的购买按钮。只有明确的入库文案、可见的订单确认及佐证、或匹配的购买记录才能确认。订单按 `offerId` 区分同一款游戏的不同平台，仅在促销没有商品编号时才用 `namespace`。
 
-1. 优先看按钮和 checkout 状态。
-2. 只识别高精度成功文案。
+结账日志中的 `claimed` 表示已确认，`checkout` 表示提交控件可用，`security` 表示仍有验证，`pending` 表示暂时无法确认。核账另看 `order_history`。其中 `matched` 表示找到购买记录，`not_found` 表示最近一页没有匹配项，`unavailable` 表示订单接口未返回可用数据。后两项都不能证明订单失败，请在 Epic 订单历史和对应平台的游戏库中核对。
 
 ---
 
@@ -167,11 +166,10 @@ uv run ruff check --fix
 | 文件 | 作用 |
 | --- | --- |
 | `epic-logs-<run_id>` 解压后的日志文件 | 看完整执行链路 |
-| `epic-runtime-<run_id>` 解压后的 `purchase_debug/*.png` | 如果存在，看商品页或 checkout 实际长什么样 |
-| `epic-runtime-<run_id>` 解压后的 `purchase_debug/*.txt` | 如果存在，看商品页文本和 frame 内容 |
-| `epic-screenshots-<run_id>` 解压后的截图 | 如果存在，看登录、风控或授权阶段的页面状态 |
 
-`epic-runtime` 和 `epic-screenshots` 不一定同时出现。工作流会尝试上传它们，但 GitHub 只显示实际有文件的 artifact。没有进入商品页时可能没有 `runtime`；没有保存登录/风控截图时可能没有 `screenshots`。
+`epic-runtime-<run_id>` 只包含公开促销数据 `promotions.json`。仅私有仓库会在有截图时上传 `epic-screenshots-<run_id>`（登录和结账截图）。原始页面和验证缓存不上传。
+
+登录排查先看 `hCaptcha component result`，再看 Epic 的登录结果。组件返回 `success` 仍需商店会话确认。`outcome=rejected` 表示 Epic 明确拒绝，`outcome=timeout` 表示未及时收到确认，`challenge frame unavailable` 表示组件找不到验证框。这些日志无法单独判断模型或网络是否导致失败。
 
 ---
 

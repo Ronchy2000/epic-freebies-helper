@@ -172,12 +172,9 @@ If the logs are still retrying captcha challenges, do not click `Cancel workflow
 
 ![Do not cancel the Actions run too early](../../docs/images/faq/action-cancel-too-early.svg)
 
-The workflow now attempts to upload an extra `epic-screenshots-<run_id>` artifact. This artifact only appears at the bottom of the run page when the login, risk-control, or auth flow actually saved screenshots. If the logs only show messages like `Timeout waiting for #email`, `Just a moment...`, or `One more step`, and the Artifacts section contains a screenshot package, inspect that artifact first.
+`epic-runtime-<run_id>` only contains the public promotion list `promotions.json`. Only private repositories upload `epic-screenshots-<run_id>` when login or checkout screenshots exist. Raw pages and challenge caches stay out of artifacts.
 
-If you need to report a failed or suspicious run, keep this distinction in mind:
-
-- For a public fork, the Actions run URL is usually enough because maintainers can inspect the run page directly.
-- For a private fork, upload the artifact zip files that were actually generated for that run. Maintainers cannot access private Actions pages or private run artifacts.
+For public forks, include the Actions run URL if appropriate. For private forks, share the revision, failing step, expected result and redacted log excerpts. Remove emails, credentials, verification codes, cookies, order numbers and URL parameters. Never upload raw archives or pages.
 
 ### 2. Logs mention `privacy-policy correction`
 

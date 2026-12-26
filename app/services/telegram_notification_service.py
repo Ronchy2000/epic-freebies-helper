@@ -11,6 +11,7 @@ from loguru import logger
 from models import PromotionGame
 from services.epic_collection_summary_service import CollectionSummary
 from services.epic_games_service import get_promotions
+from utils import redact_sensitive_text
 
 
 def _env(name: str) -> str:
@@ -25,7 +26,7 @@ def _format_error(error: Exception | str | None) -> str:
     if error is None:
         return "未知错误"
 
-    message = str(error).strip() or type(error).__name__
+    message = redact_sensitive_text(str(error)).strip() or type(error).__name__
     lines = [line.strip() for line in message.splitlines() if line.strip()]
     for line in lines:
         lowered = line.lower()

@@ -57,6 +57,13 @@ class SlowCheckoutContainer:
 class FakePage:
     def __init__(self, clock=None):
         self.clock = clock
+        self.listeners = {}
+
+    def on(self, event, handler):
+        self.listeners[event] = handler
+
+    def remove_listener(self, event, handler):
+        assert self.listeners.pop(event) == handler
 
     async def wait_for_timeout(self, timeout_ms):
         if self.clock is not None:

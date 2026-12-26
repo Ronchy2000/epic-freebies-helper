@@ -18,9 +18,11 @@ _SECRET_ENV_KEYS = (
     "BROWSER_PROXY",
     "TELEGRAM_BOT_TOKEN",
     "WXPUSH_TOKEN",
+    "GITHUB_TOKEN",
 )
 _PROXY_CREDENTIAL_PATTERN = re.compile(r"([a-z][a-z0-9+.-]*://[^/\s:@]+:)([^/\s@]+)(@)", re.I)
 _TELEGRAM_TOKEN_PATTERN = re.compile(r"(https?://api\.telegram\.org/bot)([^/\s]+)")
+_URL_PARAMETERS = re.compile(r"""(https?://[^\s?#'"<>]+)[?#][^\s'"<>]*""", re.I)
 
 
 def _mask_email_value(email: str) -> str:
@@ -104,6 +106,7 @@ def redact_sensitive_text(text: str) -> str:
 
     redacted = _PROXY_CREDENTIAL_PATTERN.sub(r"\1***\3", text)
     redacted = _TELEGRAM_TOKEN_PATTERN.sub(r"\1***", redacted)
+    redacted = _URL_PARAMETERS.sub(r"\1", redacted)
     for target, replacement in _collect_sensitive_replacements():
         if target in redacted:
             redacted = redacted.replace(target, replacement)

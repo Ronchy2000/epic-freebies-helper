@@ -24,7 +24,7 @@ class EpicCollectionSummaryError(RuntimeError):
 
 
 def _promotion_key(promotion: PromotionGame) -> str:
-    return promotion.namespace or promotion.id or promotion.url
+    return promotion.id or promotion.namespace or promotion.url
 
 
 def _unique_promotions(promotions: list[PromotionGame]) -> list[PromotionGame]:
@@ -39,23 +39,17 @@ def _unique_promotions(promotions: list[PromotionGame]) -> list[PromotionGame]:
     return result
 
 
-def _promotions_in_namespaces(
-    promotions: list[PromotionGame], namespaces: set[str]
-) -> list[PromotionGame]:
+def _promotions_in_offers(promotions: list[PromotionGame], offers: set[str]) -> list[PromotionGame]:
     return _unique_promotions(
-        [promotion for promotion in promotions if promotion.namespace in namespaces]
+        [promotion for promotion in promotions if _promotion_key(promotion) in offers]
     )
 
 
 def _promotions_missing_from_snapshot(
-    promotions: list[PromotionGame], namespaces: set[str]
+    promotions: list[PromotionGame], offers: set[str]
 ) -> list[PromotionGame]:
     return _unique_promotions(
-        [
-            promotion
-            for promotion in promotions
-            if not promotion.namespace or promotion.namespace not in namespaces
-        ]
+        [promotion for promotion in promotions if _promotion_key(promotion) not in offers]
     )
 
 
@@ -71,27 +65,21 @@ async def collect_epic_games_with_summary(agent: EpicAgent) -> CollectionSummary
         summary_errors.append(f"promotion snapshot unavailable: {type(err).__name__}")
 
     try:
-        before_namespaces: set[str] | None = await agent.refresh_order_namespaces()
+        before_offers: set[str] | None = await agent.refresh_claimed_offers(all_promotions)
     except Exception as err:
         logger.warning(
             "Failed to load Epic order history before collection | error_type={}",
             type(err).__name__,
         )
-        before_namespaces = None
+        before_offers = None
         summary_errors.append(f"pre-collection order snapshot unavailable: {type(err).__name__}")
 
-    if before_namespaces is None:
+    if before_offers is None:
         previously_claimed: list[PromotionGame] = []
         pending_promotions = all_promotions
     else:
-        previously_claimed = _promotions_in_namespaces(all_promotions, before_namespaces)
-        pending_promotions = _unique_promotions(
-            [
-                promotion
-                for promotion in all_promotions
-                if promotion.namespace not in before_namespaces
-            ]
-        )
+        previously_claimed = _promotions_in_offers(all_promotions, before_offers)
+        pending_promotions = _promotions_missing_from_snapshot(all_promotions, before_offers)
 
     try:
         await agent.collect_epic_games()
@@ -106,7 +94,7 @@ async def collect_epic_games_with_summary(agent: EpicAgent) -> CollectionSummary
             raise EpicCollectionSummaryError(str(err), summary) from err
 
         try:
-            after_namespaces = await agent.refresh_order_namespaces()
+            after_offers = await agent.refresh_claimed_offers(all_promotions)
         except Exception as snapshot_err:
             logger.warning(
                 "Failed to refresh Epic order history after collection error | error_type={}",
@@ -123,13 +111,13 @@ async def collect_epic_games_with_summary(agent: EpicAgent) -> CollectionSummary
             )
         else:
             newly_claimed = (
-                _promotions_in_namespaces(all_promotions, after_namespaces - before_namespaces)
-                if before_namespaces is not None
+                _promotions_in_offers(all_promotions, after_offers - before_offers)
+                if before_offers is not None
                 else []
             )
             unconfirmed_promotions = (
-                _promotions_missing_from_snapshot(pending_promotions, after_namespaces)
-                if before_namespaces is not None
+                _promotions_missing_from_snapshot(pending_promotions, after_offers)
+                if before_offers is not None
                 else all_promotions
             )
             summary = CollectionSummary(
@@ -142,7 +130,7 @@ async def collect_epic_games_with_summary(agent: EpicAgent) -> CollectionSummary
         raise EpicCollectionSummaryError(str(err), summary) from err
 
     try:
-        after_namespaces = await agent.refresh_order_namespaces()
+        after_offers = await agent.refresh_claimed_offers(all_promotions)
     except Exception as err:
         logger.warning(
             "Failed to refresh Epic order history after collection | error_type={}",
@@ -157,15 +145,15 @@ async def collect_epic_games_with_summary(agent: EpicAgent) -> CollectionSummary
         )
         return summary
 
-    if before_namespaces is None:
+    if before_offers is None:
         return CollectionSummary(
             all_promotions=all_promotions,
             unconfirmed_promotions=all_promotions,
             error_message="; ".join(summary_errors),
         )
 
-    newly_claimed = _promotions_in_namespaces(all_promotions, after_namespaces - before_namespaces)
-    unconfirmed_promotions = _promotions_missing_from_snapshot(pending_promotions, after_namespaces)
+    newly_claimed = _promotions_in_offers(all_promotions, after_offers - before_offers)
+    unconfirmed_promotions = _promotions_missing_from_snapshot(pending_promotions, after_offers)
 
     return CollectionSummary(
         all_promotions=all_promotions,

@@ -153,10 +153,9 @@ Because of that, [`epic_games_service.py`](../app/services/epic_games_service.py
 
 At one point, copyright text like `owned by ...` was incorrectly interpreted as "already owned."
 
-The fix was:
+Check the product URL and its purchase button. Only explicit ownership, a visible order confirmation with supporting evidence, or a matching purchase qualifies. Orders use `offerId` to distinguish platforms and fall back to `namespace` only when the promotion lacks an offer ID.
 
-1. Look at the purchase button and checkout state first.
-2. Only accept high-confidence success markers.
+Checkout states are `claimed` (confirmed), `checkout` (submit control ready), `security` (verification visible) and `pending` (uncertain). Check `order_history` separately. A `matched` result confirms a purchase, `not_found` means no match on the most recent page, and `unavailable` means the order lookup failed. Neither of the last two proves the order failed. Check your Epic order history and the library for the relevant platform.
 
 ---
 
@@ -167,11 +166,10 @@ Checkout problems were not diagnosed from console output alone. These files were
 | File | Why it matters |
 | --- | --- |
 | Log files extracted from `epic-logs-<run_id>` | Shows the full execution chain |
-| `purchase_debug/*.png` extracted from `epic-runtime-<run_id>` | If present, shows the actual product-page or checkout rendering |
-| `purchase_debug/*.txt` extracted from `epic-runtime-<run_id>` | If present, shows product-page text and iframe text |
-| Screenshots extracted from `epic-screenshots-<run_id>` | If present, shows login, risk-control, or auth page state |
 
-`epic-runtime` and `epic-screenshots` do not always appear together. The workflow attempts to upload them, but GitHub only shows artifacts that actually contain files. A run that never reaches product pages may have no `runtime` artifact; a run that never saves login/risk-control screenshots may have no `screenshots` artifact.
+`epic-runtime-<run_id>` only contains the public promotion list `promotions.json`. Only private repositories upload `epic-screenshots-<run_id>` when login or checkout screenshots exist. Raw pages and challenge caches stay out of artifacts.
+
+For login issues, check `hCaptcha component result` separately from the Epic login outcome. A component signal of `success` still requires store session verification. `outcome=rejected` indicates an explicit Epic rejection, `outcome=timeout` indicates missing confirmation, and `challenge frame unavailable` indicates a missing frame. None of these alone identifies the model or network as the cause.
 
 ---
 

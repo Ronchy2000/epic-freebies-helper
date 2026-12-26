@@ -59,7 +59,9 @@ def _coerce_secret_input(value: object) -> str | None:
 
 # === 配置类定义 ===
 class EpicSettings(AgentConfig):
-    model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True, extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_ignore_empty=True, extra="ignore", hide_input_in_errors=True
+    )
 
     GEMINI_API_KEY: SecretStr | None = Field(default=None, description="Gemini/AiHubMix API key")
 
