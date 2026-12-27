@@ -54,6 +54,7 @@ URL_PROMOTIONS = "https://store-site-backend-static.ak.epicgames.com/freeGamesPr
 URL_PRODUCT_PAGE = "https://store.epicgames.com/en-US/p/"
 URL_PRODUCT_BUNDLES = "https://store.epicgames.com/en-US/bundles/"
 URL_ORDER_HISTORY = "https://www.epicgames.com/account/v2/payment/ajaxGetOrderHistory"
+URL_ORDER_HISTORY_ACCOUNTS = URL_ORDER_HISTORY.replace("www.", "accounts.", 1)
 PURCHASE_IFRAME_SELECTOR = (
     "//iframe[contains(@id, 'webPurchaseContainer') or contains(@src, 'purchase')]"
 )
@@ -1705,7 +1706,10 @@ class EpicGames:
             response = await tab.goto(
                 URL_ORDER_HISTORY, wait_until="domcontentloaded", timeout=10000
             )
-            if not response or not response.ok or response.url != URL_ORDER_HISTORY:
+            if not response or not response.ok or response.url not in (
+                URL_ORDER_HISTORY,
+                URL_ORDER_HISTORY_ACCOUNTS,
+            ):
                 raise ValueError("Unexpected order history response")
             payload = await asyncio.wait_for(response.json(), timeout=5)
             if not isinstance(payload, dict) or not isinstance(payload.get("orders"), list):
