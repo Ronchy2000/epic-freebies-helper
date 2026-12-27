@@ -206,12 +206,21 @@ def _is_cart_card_free(card_text: str) -> bool:
     return has_zero_price and not has_nonzero_price
 
 
+def _strip_store_locale(path: str) -> str:
+    """Epic canonicalizes /<locale>/p/... to /p/...?lang=<locale>."""
+    path = path.rstrip("/")
+    segments = path.split("/")
+    if len(segments) >= 3 and re.fullmatch(r"[a-z]{2}(?:-[A-Za-z]{2,4})?", segments[1]):
+        return "/" + "/".join(segments[2:])
+    return path or "/"
+
+
 def _same_page(current: str, expected: str) -> bool:
     actual, target = urlsplit(current), urlsplit(expected)
     return (
         actual.scheme == target.scheme
         and actual.netloc == target.netloc
-        and actual.path.rstrip("/") == target.path.rstrip("/")
+        and _strip_store_locale(actual.path) == _strip_store_locale(target.path)
     )
 
 
