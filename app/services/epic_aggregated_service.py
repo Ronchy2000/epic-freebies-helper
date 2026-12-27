@@ -1,7 +1,7 @@
 """聚合领取：把本期多个可领的免费 SKU 拼成一次结账。
 
 Epic 的结账页支持一次带多个 offer，形如
-``https://store.epicgames.com/purchase?offers=1-<sandboxId>-<offerId>&offers=...#/``。
+``https://store.epicgames.com/purchase?offers=1-<sandboxId>-<offerId>&offers=...#/free-checkout``。
 同一款游戏的 PC/Android/iOS 三个 SKU 可以尝试合并结账。
 
 拼单前的关键一步是剔除「库里已有」的 SKU：``confirm-order`` 遇到已拥有的 offer 会整单
@@ -14,7 +14,10 @@ Epic 的结账页支持一次带多个 offer，形如
 子帧，25 秒预算在聚合页上会被前置检查吃光，容器探测一次都执行不到（2026-11-24 实测，
 超时前一条 checkout 容器日志都没有）。因此这里不复用它，单独走一条最短路径：
 
-1. 逐个商品页读按钮，只保留真正的「Get / Add to Cart」；
+1. 逐个商品页读按钮，只保留真正的「Get / Add to Cart」，并从商品页结构化数据
+   读取按钮背后真正的 ``sandboxId:offerId``（神秘游戏促销目录里的是占位 ID，
+   直接拼进 ``/purchase?offers=...`` 会被 ``confirm-order`` 以
+   ``invalid_offers_code_redemption_only`` 拒绝）；
 2. 打开聚合结账页，等 ``Add to library`` 出现作为就绪信号；
 3. 检查是否有可见的挑战面板；
 4. 提交前复用上游零元护栏确认总价确实为 0；
@@ -27,8 +30,10 @@ Epic 的结账页支持一次带多个 offer，形如
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from contextlib import suppress
+from dataclasses import dataclass
 
 from hcaptcha_challenger.agent import AgentV
 from loguru import logger
@@ -37,7 +42,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
 from settings import settings
 
-URL_AGGREGATED_CHECKOUT = "https://store.epicgames.com/purchase?{}#/"
+URL_AGGREGATED_CHECKOUT = "https://store.epicgames.com/purchase?{}#/free-checkout"
 READY_SELECTOR = 'button:has-text("Add to library")'
 
 CLAIM_BUTTON_MARKERS = ("GET", "ADD TO CART", "获取", "加入购物车")
@@ -48,12 +53,19 @@ POLL_INTERVAL_MS = 500
 TRUE_VALUES = ("1", "true", "yes", "on")
 
 
+@dataclass(frozen=True)
+class ClaimableSku:
+    title: str
+    namespace: str
+    offer_id: str
+
+
 def aggregate_claim_enabled() -> bool:
     return (os.getenv("EPIC_AGGREGATE_CLAIM") or "false").strip().lower() in TRUE_VALUES
 
 
-def build_aggregated_checkout_url(promotions: list[PromotionGame]) -> str:
-    offers = "&".join(f"offers=1-{promotion.namespace}-{promotion.id}" for promotion in promotions)
+def build_aggregated_checkout_url(promotions: list[ClaimableSku]) -> str:
+    offers = "&".join(f"offers=1-{sku.namespace}-{sku.offer_id}" for sku in promotions)
     return URL_AGGREGATED_CHECKOUT.format(offers)
 
 
@@ -83,10 +95,37 @@ def _is_claimable(button_text: str) -> bool:
     return _normalized(button_text) in CLAIM_BUTTON_MARKERS
 
 
+async def _read_checkout_sku(page: Page) -> tuple[str, str] | None:
+    """从商品页的 Product 结构化数据读取按钮背后真正的 sandboxId:offerId。"""
+
+    with suppress(PlaywrightError):
+        texts = await page.locator('script[type="application/ld+json"]').all_text_contents()
+        for text in texts:
+            try:
+                payload = json.loads(text)
+            except ValueError:
+                continue
+            items = payload if isinstance(payload, list) else [payload]
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                item_type = item.get("@type")
+                types = item_type if isinstance(item_type, list) else [item_type]
+                if "Product" not in types:
+                    continue
+                sku = item.get("sku")
+                if not isinstance(sku, str) or ":" not in sku:
+                    continue
+                sandbox_id, offer_id = sku.split(":", 1)
+                if len(sandbox_id) == 32 and len(offer_id) == 32:
+                    return sandbox_id, offer_id
+    return None
+
+
 async def collect_claimable(
     agent, page: Page, promotions: list[PromotionGame]
-) -> list[PromotionGame]:
-    claimable: list[PromotionGame] = []
+) -> list[ClaimableSku]:
+    claimable: list[ClaimableSku] = []
     for promotion in promotions:
         if not promotion.id or not promotion.namespace or len(promotion.namespace) != 32:
             continue
@@ -100,7 +139,16 @@ async def collect_claimable(
                 button_text or "<empty>",
             )
             continue
-        claimable.append(promotion)
+        checkout_sku = await _read_checkout_sku(page)
+        if checkout_sku is None:
+            logger.warning("[agg] skipping '{}' - no checkout SKU on product page", promotion.title)
+            continue
+        namespace, offer_id = checkout_sku
+        if (namespace, offer_id) != (promotion.namespace, promotion.id):
+            logger.info("[agg] resolved real SKU for '{}'", promotion.title)
+        claimable.append(
+            ClaimableSku(title=promotion.title, namespace=namespace, offer_id=offer_id)
+        )
     return claimable
 
 
@@ -187,7 +235,7 @@ async def claim_aggregated_batch(
     except PlaywrightError as err:
         logger.warning("[agg] click outcome unknown | error={}", type(err).__name__)
 
-    wanted = {promotion.id for promotion in claimable}
+    wanted = {sku.offer_id for sku in claimable}
     claimed = await _wait_for_claimed_orders(agent, page, wanted, url)
     pending = wanted - claimed
     logger.info("[agg] confirmed={} | pending={}", len(claimed), len(pending))
