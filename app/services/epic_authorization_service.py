@@ -712,9 +712,18 @@ class EpicAuthorization:
                 logger.warning("Store sign-in chooser exposed no account row")
                 return False
             email = (settings.EPIC_EMAIL or "").strip()
-            if "@" not in email:
+            local, sep, domain = email.rpartition("@")
+            if not sep or not local or not domain:
                 return False
-            matches = rows.filter(has_text=re.compile(rf"(?<!\S){re.escape(email)}(?!\S)", re.I))
+            # 账号行 textContent 中显示名与邮箱直接相连，且邮箱本地部分被遮掩
+            masked = (
+                re.escape(local[0])
+                + r"[*]+"
+                + rf"(?:{re.escape(local[-1])})?@"
+                + re.escape(domain)
+            )
+            pattern = re.compile(rf"(?:{re.escape(email)}|{masked})", re.I)
+            matches = rows.filter(has_text=pattern)
             if await matches.count() != 1:
                 logger.warning("Store sign-in chooser has no unique matching account")
                 return False
